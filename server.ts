@@ -5,6 +5,8 @@
 // in chat via message directives and in a nav panel for management.
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core";
+import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 
 // ── Schemas ──────────────────────────────────────────────────────────────
 
@@ -15,6 +17,10 @@ const surfaceSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   source: z.string().optional(), // "agent" | "cli" | "api"
+  /** Thread that rendered the surface; actions are delivered there. */
+  threadId: z.string().nullable().optional(),
+  /** Last data model the user edited (form fields, toggles), if any. */
+  dataModel: z.any().optional(),
 });
 export type Surface = z.infer<typeof surfaceSchema>;
 
@@ -32,7 +38,111 @@ export const rpcContract = defineRpcContract({
     input: z.object({ id: z.string() }),
     output: z.object({ deleted: z.boolean() }),
   },
+  /** Persist the user's data-model edits so they survive re-render/reload. */
+  save_data_model: {
+    input: z.object({ id: z.string(), updatedAt: z.string(), dataModel: z.any() }),
+    output: z.object({ saved: z.boolean() }),
+  },
+  /** Deliver a user-triggered A2UI action to the thread that rendered the surface. */
+  submit_action: {
+    input: z.object({
+      surfaceId: z.string(),
+      name: z.string(),
+      sourceComponentId: z.string().optional(),
+      context: z.record(z.any()).optional(),
+      dataModel: z.any().optional(),
+      /** Thread of the chat message showing the surface; used when the surface has none stored. */
+      threadId: z.string().optional(),
+    }),
+    output: z.object({ delivered: z.boolean(), threadId: z.string().nullable(), error: z.string().optional() }),
+  },
 });
+
+// ── Validation ───────────────────────────────────────────────────────────
+
+const VALIDATION_CONFIG = { ...STRICT_VALIDATION, allowOrphanComponents: true };
+const COMPONENT_NAMES = Array.from(basicCatalog.components.keys()).join(", ");
+
+/**
+ * Validate A2UI messages with the reference MessageProcessor (strict: known
+ * components, valid props, root present, no dangling child references).
+ * Returns the surface id, or an agent-readable error.
+ */
+export function validateMessages(raw: unknown): { surfaceId: string; messages: any[] } | { error: string } {
+  let messages: unknown = raw;
+  if (typeof messages === "string") {
+    try {
+      messages = JSON.parse(messages);
+    } catch {
+      return { error: "`messages` is a string that is not valid JSON. Pass a JSON array of A2UI message objects." };
+    }
+  }
+  if (!Array.isArray(messages) || messages.length === 0) {
+    return { error: "`messages` must be a non-empty array of A2UI message objects." };
+  }
+  const list = messages as any[];
+  const surfaceId = list.map((m) => m?.createSurface?.surfaceId).find((id) => typeof id === "string" && id);
+  if (!surfaceId) {
+    return {
+      error:
+        'No createSurface message found. The first message must be {"version":"1.0","createSurface":{"surfaceId":"my-id","catalogId":"' +
+        basicCatalog.id + '"}}.',
+    };
+  }
+  let errors: Array<{ error?: { code?: string; path?: string; message?: string } }>;
+  try {
+    const processor = new MessageProcessor([basicCatalog], undefined, { validationConfig: VALIDATION_CONFIG });
+    errors = processor.processMessagesWithErrors(list) as any;
+    processor.dispose();
+  } catch (cause) {
+    errors = [{ error: { code: "EXCEPTION", message: cause instanceof Error ? cause.message : String(cause) } }];
+  }
+  if (errors.length > 0) {
+    const lines = errors.slice(0, 10).map((e) => {
+      const err = e.error ?? {};
+      return `- ${err.code ?? "ERROR"}${err.path ? ` at ${err.path}` : ""}: ${err.message ?? JSON.stringify(e)}`;
+    });
+    return {
+      error: [
+        `A2UI validation failed for surface "${surfaceId}" (nothing was stored):`,
+        ...lines,
+        "",
+        `Every message needs "version":"1.0". Use catalogId "${basicCatalog.id}".`,
+        `Available components: ${COMPONENT_NAMES}.`,
+        "Fix the payload and call a2ui_render again.",
+      ].join("\n"),
+    };
+  }
+  return { surfaceId, messages: list };
+}
+
+/** Keep JSON sent into a thread bounded. */
+function boundedJson(value: unknown, maxChars = 6000): string {
+  const json = JSON.stringify(value ?? null);
+  return json.length <= maxChars ? json : `${json.slice(0, maxChars)}…(truncated)`;
+}
+
+export type ActionMessageInput = {
+  surfaceId: string;
+  surfaceName: string;
+  name: string;
+  sourceComponentId?: string;
+  context?: Record<string, unknown>;
+  dataModel?: unknown;
+};
+
+/** The compact, agent-readable record of one user action. */
+export function formatActionPayload(a: ActionMessageInput): string {
+  return boundedJson({
+    type: "a2ui_action",
+    surfaceId: a.surfaceId,
+    surfaceName: a.surfaceName,
+    action: a.name,
+    sourceComponentId: a.sourceComponentId ?? null,
+    context: a.context ?? {},
+    dataModel: a.dataModel ?? null,
+  });
+}
 
 // Agent tool input — plain JSON Schema (Zod 4 not supported for agent tools)
 const agentToolInputSchema = {
@@ -49,9 +159,19 @@ const agentToolInputSchema = {
         "Use version '1.0' for the latest protocol.",
       items: { type: "object" as const },
     },
+    awaitAction: {
+      type: "boolean" as const,
+      description:
+        "When true, show the surface in place of the composer and block until the user triggers an action " +
+        "(e.g. presses a Button) or dismisses it; the action payload is returned as this tool's result. " +
+        "Default false: the surface renders inline and later actions arrive as new messages.",
+    },
   },
   required: ["messages"],
 };
+
+// pendingInteraction renderer id for awaitAction mode (must match app.tsx)
+const AWAIT_RENDERER_ID = "a2ui-await";
 
 // Realtime channel name
 const SURFACE_UPDATED = "a2ui-surface-updated";
@@ -76,16 +196,29 @@ export default async function plugin(bb: BbPluginApi) {
        updated_at TEXT NOT NULL,
        source TEXT
      )`,
+    `ALTER TABLE surfaces ADD COLUMN thread_id TEXT`,
+    `ALTER TABLE surfaces ADD COLUMN data_model TEXT`,
   ]);
+
+  function parseJson(text: string | null | undefined, fallback: unknown): any {
+    if (!text) return fallback;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return fallback;
+    }
+  }
 
   function rowToSurface(row: any): Surface {
     return {
       id: row.id,
       name: row.name || `Surface ${row.id.slice(0, 6)}`,
-      messages: JSON.parse(row.messages || "[]"),
+      messages: parseJson(row.messages, []),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       source: row.source || undefined,
+      threadId: row.thread_id ?? null,
+      dataModel: parseJson(row.data_model, undefined),
     };
   }
 
@@ -99,25 +232,35 @@ export default async function plugin(bb: BbPluginApi) {
     return row ? rowToSurface(row) : null;
   }
 
-  async function upsertSurface(surface: Omit<Surface, "createdAt" | "updatedAt">): Promise<Surface> {
+  /**
+   * Store new messages for a surface. A new render from the agent replaces
+   * any user edits (the agent's data model wins); the originating thread is
+   * kept when the new render doesn't name one.
+   */
+  async function upsertSurface(
+    surface: Pick<Surface, "id" | "name" | "messages" | "source"> & { threadId?: string | null },
+  ): Promise<Surface> {
     const now = new Date().toISOString();
-    const existing = db.prepare("SELECT id FROM surfaces WHERE id = ?").get(surface.id);
-    const full: Surface = {
-      ...surface,
-      createdAt: existing ? now : now,
-      updatedAt: now,
-    };
-    if (existing) {
-      db.prepare(
-        "UPDATE surfaces SET name = ?, messages = ?, updated_at = ?, source = ? WHERE id = ?"
-      ).run(full.name, JSON.stringify(full.messages), full.updatedAt, full.source || null, full.id);
-    } else {
-      db.prepare(
-        "INSERT INTO surfaces (id, name, messages, created_at, updated_at, source) VALUES (?, ?, ?, ?, ?, ?)"
-      ).run(full.id, full.name, JSON.stringify(full.messages), full.createdAt, full.updatedAt, full.source || null);
-    }
-    bb.realtime.publish(SURFACE_UPDATED, { id: full.id });
-    return full;
+    db.prepare(
+      `INSERT INTO surfaces (id, name, messages, created_at, updated_at, source, thread_id, data_model)
+       VALUES (@id, @name, @messages, @now, @now, @source, @threadId, NULL)
+       ON CONFLICT(id) DO UPDATE SET
+         name = excluded.name,
+         messages = excluded.messages,
+         updated_at = excluded.updated_at,
+         source = excluded.source,
+         thread_id = COALESCE(excluded.thread_id, surfaces.thread_id),
+         data_model = NULL`,
+    ).run({
+      id: surface.id,
+      name: surface.name,
+      messages: JSON.stringify(surface.messages),
+      now,
+      source: surface.source || null,
+      threadId: surface.threadId || null,
+    });
+    bb.realtime.publish(SURFACE_UPDATED, { id: surface.id });
+    return (await readSurface(surface.id))!;
   }
 
   async function deleteSurface(id: string): Promise<boolean> {
@@ -129,14 +272,75 @@ export default async function plugin(bb: BbPluginApi) {
     return false;
   }
 
+  /** Save user edits, unless the agent re-rendered the surface since the client loaded it. */
+  function saveDataModel(id: string, updatedAt: string, dataModel: unknown): boolean {
+    const json = JSON.stringify(dataModel ?? null);
+    if (json.length > 256_000) return false;
+    const result = db
+      .prepare("UPDATE surfaces SET data_model = ? WHERE id = ? AND updated_at = ?")
+      .run(json, id, updatedAt);
+    return result.changes > 0;
+  }
+
+  async function deliverAction(input: {
+    surfaceId: string;
+    name: string;
+    sourceComponentId?: string;
+    context?: Record<string, unknown>;
+    dataModel?: unknown;
+    threadId?: string;
+  }): Promise<{ delivered: boolean; threadId: string | null; error?: string }> {
+    const surface = await readSurface(input.surfaceId);
+    if (!surface) return { delivered: false, threadId: null, error: `Surface "${input.surfaceId}" not found.` };
+    const threadId = surface.threadId || input.threadId || null;
+    if (!threadId) {
+      return { delivered: false, threadId: null, error: "This surface has no originating thread to send the action to." };
+    }
+    if (input.dataModel !== undefined) saveDataModel(surface.id, surface.updatedAt, input.dataModel);
+    const payload = formatActionPayload({
+      surfaceId: surface.id,
+      surfaceName: surface.name,
+      name: input.name,
+      sourceComponentId: input.sourceComponentId,
+      context: input.context,
+      dataModel: input.dataModel,
+    });
+    await bb.sdk.threads.send({
+      threadId,
+      mode: "auto",
+      input: [
+        { type: "text", mentions: [], text: `A2UI action \`${input.name}\` on “${surface.name}”` },
+        {
+          type: "text",
+          mentions: [],
+          visibility: "agent-only",
+          text:
+            `[a2ui_action] The user triggered an action on A2UI surface "${surface.id}". ` +
+            `To update the surface, call a2ui_render again with the same surfaceId.\n${payload}`,
+        },
+      ],
+    });
+    return { delivered: true, threadId };
+  }
+
   // ── RPC ──────────────────────────────────────────────────────────────
   bb.rpc.register(rpcContract, {
     list_surfaces: async () => {
       const surfaces = await readAllSurfaces();
-      return { surfaces: surfaces.map(({ messages, ...rest }) => rest) };
+      return { surfaces: surfaces.map(({ messages, dataModel, ...rest }) => rest) };
     },
     get_surface: async ({ id }) => ({ surface: await readSurface(id) }),
     delete_surface: async ({ id }) => ({ deleted: await deleteSurface(id) }),
+    save_data_model: async ({ id, updatedAt, dataModel }) => ({ saved: saveDataModel(id, updatedAt, dataModel) }),
+    submit_action: async (input) => {
+      try {
+        return await deliverAction(input);
+      } catch (cause) {
+        const error = cause instanceof Error ? cause.message : String(cause);
+        bb.log.warn(`submit_action failed: ${error}`);
+        return { delivered: false, threadId: null, error };
+      }
+    },
   });
 
   // ── Agent Tool ───────────────────────────────────────────────────────
@@ -146,55 +350,62 @@ export default async function plugin(bb: BbPluginApi) {
       "Render an interactive A2UI (Agent-to-User Interface) surface inline in the chat. " +
       "Composes declarative UI components (cards, forms, lists, buttons, text, images) " +
       "that render natively as React widgets with live data binding. " +
-      "Use the Basic Catalog components: Card, Column, Row, Text, Button, TextField, " +
-      "Image, Icon, List, Chip, Divider, Slider, Switch, ProgressBar, Spinner. " +
-      "Always include createSurface, updateComponents, and updateDataModel messages. " +
-      "Use version '1.0' for the latest protocol.",
+      `Use the Basic Catalog v1.0 components: ${COMPONENT_NAMES}. ` +
+      "Always include createSurface, updateComponents, and updateDataModel messages, each with \"version\": \"1.0\". " +
+      "Payloads are validated; errors come back as text so you can fix and retry. " +
+      "When the user presses a Button, its action arrives as a new message starting with [a2ui_action] " +
+      "(or as this tool's result when awaitAction is true). Re-render with the same surfaceId to update it.",
     parameters: agentToolInputSchema,
-    async execute(params) {
-      const { name, messages } = params;
-
-      // Basic validation: must have at least createSurface
-      const hasCreateSurface = messages.some(
-        (m: any) => m.createSurface || m.surfaceUpdate,
-      );
-      if (!hasCreateSurface) {
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: "Messages must include a createSurface (v1.0) or surfaceUpdate (v0.9) message.",
-            },
-          ],
-          isError: true,
-        };
+    async execute(params: any, ctx) {
+      const checked = validateMessages(params?.messages);
+      if ("error" in checked) {
+        return { content: [{ type: "text" as const, text: checked.error }], isError: true };
       }
-
-      // Extract surface ID
-      let surfaceId = "";
-      for (const msg of messages) {
-        surfaceId = msg.createSurface?.surfaceId || msg.surfaceUpdate?.surfaceId || "";
-        if (surfaceId) break;
-      }
-      if (!surfaceId) {
-        return {
-          content: [
-            { type: "text" as const, text: "Could not determine surfaceId from messages." },
-          ],
-          isError: true,
-        };
-      }
-
       const surface = await upsertSurface({
-        id: surfaceId,
-        name: name || `Surface ${surfaceId}`,
-        messages,
+        id: checked.surfaceId,
+        name: typeof params.name === "string" && params.name ? params.name : `Surface ${checked.surfaceId}`,
+        messages: checked.messages,
         source: "agent",
+        threadId: ctx.threadId,
       });
+
+      if (params.awaitAction === true) {
+        const result = await bb.ui.requestInput(
+          {
+            threadId: ctx.threadId,
+            rendererId: AWAIT_RENDERER_ID,
+            title: surface.name.slice(0, 60),
+            payload: { surfaceId: surface.id, updatedAt: surface.updatedAt },
+            timeoutMs: 24 * 60 * 60 * 1000,
+            describeSubmission: (value) => {
+              const action = (value as any)?.action;
+              return { title: `${surface.name.slice(0, 50)}: ${String(action ?? "submitted").slice(0, 24)}` };
+            },
+          },
+          { signal: ctx.signal },
+        );
+        if (result.outcome === "cancelled") {
+          return `The user dismissed A2UI surface "${surface.id}" without acting (${result.reason}).`;
+        }
+        const v = (result.value ?? {}) as any;
+        if (v && typeof v === "object" && v.dataModel !== undefined) {
+          saveDataModel(surface.id, surface.updatedAt, v.dataModel);
+        }
+        return `[a2ui_action]\n${formatActionPayload({
+          surfaceId: surface.id,
+          surfaceName: surface.name,
+          name: String(v.action ?? ""),
+          sourceComponentId: typeof v.sourceComponentId === "string" ? v.sourceComponentId : undefined,
+          context: v.context && typeof v.context === "object" ? v.context : {},
+          dataModel: v.dataModel,
+        })}`;
+      }
 
       // Return text + the directive so the surface renders inline in chat
       const directive = makeDirective(surface.id);
-      const reply = `A2UI surface "${surface.name}" is ready.\n\n${directive}`;
+      const reply =
+        `A2UI surface "${surface.name}" is ready. Include this directive on its own line in your reply ` +
+        `so it renders inline:\n\n${directive}`;
       return {
         content: [{ type: "text" as const, text: reply }],
         isError: false,
@@ -212,7 +423,7 @@ export default async function plugin(bb: BbPluginApi) {
       { name: "delete", summary: "Delete a surface", usage: "bb a2ui delete <id>" },
       { name: "send", summary: "Send A2UI messages from a JSON file or stdin", usage: "bb a2ui send <messages.json> [--name <name>]" },
     ],
-    async run(argv) {
+    async run(argv, ctx) {
       const [command, ...args] = argv;
       switch (command) {
         case undefined:
@@ -286,20 +497,15 @@ export default async function plugin(bb: BbPluginApi) {
             return { exitCode: 1, stderr: "Messages must be a JSON array." };
           }
 
-          let surfaceId = "";
-          for (const msg of messages) {
-            surfaceId = msg.createSurface?.surfaceId || msg.surfaceUpdate?.surfaceId || "";
-            if (surfaceId) break;
-          }
-          if (!surfaceId) {
-            return { exitCode: 1, stderr: "No createSurface/surfaceUpdate found in messages." };
-          }
+          const checked = validateMessages(messages);
+          if ("error" in checked) return { exitCode: 1, stderr: checked.error };
 
           const surface = await upsertSurface({
-            id: surfaceId,
-            name: nameArg || `Surface ${surfaceId}`,
-            messages,
+            id: checked.surfaceId,
+            name: nameArg || `Surface ${checked.surfaceId}`,
+            messages: checked.messages,
             source: "cli",
+            threadId: ctx?.threadId ?? null,
           });
 
           const directive = makeDirective(surface.id);
