@@ -64,6 +64,26 @@ const VALIDATION_CONFIG = { ...STRICT_VALIDATION, allowOrphanComponents: true };
 const COMPONENT_NAMES = Array.from(basicCatalog.components.keys()).join(", ");
 
 /**
+ * v1.0 renderers only resolve `{"@path"}` / `{"@call"}`; the schema also
+ * accepts the v0.9 spelling `{"path"}` / `{"call"}`, which then renders as the
+ * literal "[object Object]". Rewrite the v0.9 spelling so either works. List
+ * templates (`{"path", "componentId"}`) keep `path`.
+ */
+function normalizeBindings(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(normalizeBindings);
+  if (!value || typeof value !== "object") return value;
+  const obj = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  const isTemplate = Object.hasOwn(obj, "componentId");
+  for (const [k, v] of Object.entries(obj)) {
+    if (!isTemplate && k === "path" && typeof v === "string" && !Object.hasOwn(obj, "@path")) out["@path"] = v;
+    else if (!isTemplate && k === "call" && typeof v === "string" && !Object.hasOwn(obj, "@call")) out["@call"] = v;
+    else out[k] = normalizeBindings(v);
+  }
+  return out;
+}
+
+/**
  * Validate A2UI messages with the reference MessageProcessor (strict: known
  * components, valid props, root present, no dangling child references).
  * Returns the surface id, or an agent-readable error.
@@ -80,7 +100,11 @@ export function validateMessages(raw: unknown): { surfaceId: string; messages: a
   if (!Array.isArray(messages) || messages.length === 0) {
     return { error: "`messages` must be a non-empty array of A2UI message objects." };
   }
-  const list = messages as any[];
+  const list = (messages as any[]).map((m) =>
+    String(m?.version ?? "").startsWith("1.") && Array.isArray(m?.updateComponents?.components)
+      ? { ...m, updateComponents: { ...m.updateComponents, components: normalizeBindings(m.updateComponents.components) } }
+      : m,
+  ) as any[];
   const surfaceId = list.map((m) => m?.createSurface?.surfaceId).find((id) => typeof id === "string" && id);
   if (!surfaceId) {
     return {

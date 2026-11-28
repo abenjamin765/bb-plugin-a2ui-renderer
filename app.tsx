@@ -453,7 +453,7 @@ function A2uiAwaitInteraction({ interaction, submit, cancel }: PluginPendingInte
       <SurfaceRenderer
         surfaceId={surfaceId}
         threadId={interaction.threadId}
-        onAction={(event) => submit(event as any)}
+        onAction={(event) => submit(JSON.parse(JSON.stringify(event)))}
         footer={(feedback) => (
           <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
             <span className={clsx("truncate", feedback?.tone === "error" && "text-destructive")}>
