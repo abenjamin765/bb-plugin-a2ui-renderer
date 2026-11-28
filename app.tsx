@@ -36,15 +36,16 @@ setMarkdownRenderer(renderMarkdown);
 // class overrides tighten spacing to match bb controls.
 const THEME_CSS = `
 .bb-a2ui {
+  /* Colors → bb tokens */
   --a2ui-color-background: var(--background);
   --a2ui-color-on-background: var(--foreground);
   --a2ui-color-surface: var(--card);
   --a2ui-color-on-surface: var(--card-foreground);
-  --a2ui-color-primary: var(--primary);
-  --a2ui-color-primary-hover: color-mix(in oklab, var(--primary) 88%, transparent);
-  --a2ui-color-on-primary: var(--primary-foreground);
+  --a2ui-color-primary: var(--foreground);
+  --a2ui-color-primary-hover: color-mix(in oklab, var(--foreground) 90%, transparent);
+  --a2ui-color-on-primary: var(--background);
   --a2ui-color-secondary: var(--secondary);
-  --a2ui-color-secondary-hover: var(--accent);
+  --a2ui-color-secondary-hover: var(--state-hover, var(--accent));
   --a2ui-color-on-secondary: var(--secondary-foreground);
   --a2ui-color-border: var(--border);
   --a2ui-border: 1px solid var(--border);
@@ -53,65 +54,205 @@ const THEME_CSS = `
   --a2ui-color-on-input: var(--foreground);
   --a2ui-text-color-text: var(--foreground);
   --a2ui-text-caption-color: var(--muted-foreground);
-  --a2ui-font-size: 0.875rem;
-  --a2ui-font-scale: 1.15;
   --a2ui-font-family-monospace: var(--font-mono);
-  --a2ui-label-font-size: 0.8125rem;
+
+  /* Type scale. The basic catalog derives -xs..-2xl at :root, so a local
+     --a2ui-font-size alone never reaches them: pin every step to bb's scale
+     (text-xs 12, text-sm 13, text-base 15, text-lg 18). */
+  --a2ui-font-size: var(--text-sm, 0.8125rem);
+  --a2ui-font-size-xs: var(--text-xs, 0.75rem);
+  --a2ui-font-size-s: var(--text-sm, 0.8125rem);
+  --a2ui-font-size-m: var(--text-sm, 0.8125rem);
+  --a2ui-font-size-l: var(--text-sm, 0.8125rem);
+  --a2ui-font-size-xl: var(--text-base, 0.9375rem);
+  --a2ui-font-size-2xl: var(--text-lg, 1.125rem);
+  --a2ui-line-height-body: 1.25rem;
+  --a2ui-line-height-headings: 1.25rem;
+  --a2ui-label-font-size: var(--text-sm, 0.8125rem);
   --a2ui-label-font-weight: 500;
+
+  /* Spacing: 12px between fields, 6px label→control */
+  --a2ui-grid-base: 0.5rem;
+  --a2ui-spacing-xs: 0.375rem;
+  --a2ui-spacing-s: 0.5rem;
+  --a2ui-spacing-m: 0.75rem;
+  --a2ui-column-gap: 0.75rem;
+  --a2ui-row-gap: 0.5rem;
+  --a2ui-list-padding: 0;
+  --a2ui-list-gap: 0.5rem;
+
   --a2ui-card-box-shadow: none;
   --a2ui-card-margin: 0;
   --a2ui-card-padding: 1rem;
-  --a2ui-card-border-radius: calc(var(--radius) + 4px);
+  --a2ui-card-border-radius: var(--radius-lg, var(--radius));
   --a2ui-textfield-border: 1px solid var(--input);
-  --a2ui-textfield-border-radius: calc(var(--radius) - 2px);
-  --a2ui-textfield-padding: 0.375rem 0.625rem;
-  --a2ui-textfield-color-border-focus: var(--ring);
+  --a2ui-textfield-border-radius: var(--radius-md, calc(var(--radius) - 2px));
+  --a2ui-textfield-padding: 0.25rem 0.75rem;
+  --a2ui-textfield-color-border-focus: var(--input);
   --a2ui-textfield-color-error: var(--destructive-text, var(--destructive));
   --a2ui-datetimeinput-border: 1px solid var(--input);
-  --a2ui-datetimeinput-border-radius: calc(var(--radius) - 2px);
-  --a2ui-datetimeinput-padding: 0.375rem 0.625rem;
+  --a2ui-datetimeinput-border-radius: var(--radius-md, calc(var(--radius) - 2px));
+  --a2ui-datetimeinput-padding: 0.25rem 0.75rem;
   --a2ui-slider-margin: 0;
   --a2ui-slider-label-font-weight: 500;
-  --a2ui-slider-track-color: transparent;
   --a2ui-checkbox-margin: 0;
-  --a2ui-divider-spacing: 0.25rem;
-  --a2ui-choicepicker-chip-background: transparent;
-  --a2ui-choicepicker-chip-border: 1px solid var(--border);
-  --a2ui-choicepicker-chip-background-selected: var(--primary);
-  --a2ui-choicepicker-chip-font-size: 0.8125rem;
-  --a2ui-choicepicker-chip-padding: 0.125rem 0.625rem;
+  --a2ui-checkbox-gap: 0.5rem;
+  --a2ui-divider-spacing: 0.125rem;
+  --a2ui-choicepicker-gap: 0.375rem;
   --a2ui-tabs-border: 1px solid var(--border);
   --a2ui-tabs-header-color: var(--muted-foreground);
   --a2ui-tabs-header-color-active: var(--foreground);
-  --a2ui-image-border-radius: calc(var(--radius) - 2px);
-  --a2ui-icon-size: 1.25em;
+  --a2ui-image-border-radius: var(--radius-md, calc(var(--radius) - 2px));
+  --a2ui-icon-size: 1rem;
+  --_bb-a2ui-focus: 0 0 0 2px color-mix(in oklab, var(--ring) 20%, transparent);
   color: var(--foreground);
   font-size: var(--a2ui-font-size);
-  line-height: 1.5;
+  line-height: 1.25rem;
 }
 .bb-a2ui .a2ui-card { background: var(--card); }
+
+/* Text: bb markdown (p 13/20, h1 lg/600, h2 base/600, h3 sm/600, h4 sm/500) */
+.bb-a2ui .a2ui-text { line-height: 1.25rem; }
+.bb-a2ui .a2ui-text p, .bb-a2ui .a2ui-text li { font-size: var(--a2ui-font-size-m); line-height: 1.25rem; }
+.bb-a2ui .a2ui-text p + p, .bb-a2ui .a2ui-text p + ul, .bb-a2ui .a2ui-text p + ol { margin-top: 0.5rem; }
+.bb-a2ui .a2ui-text ul, .bb-a2ui .a2ui-text ol { padding-inline-start: 1.25rem; }
+.bb-a2ui .a2ui-text ul { list-style: disc; }
+.bb-a2ui .a2ui-text ol { list-style: decimal; }
+.bb-a2ui .a2ui-text li + li { margin-top: 0.25rem; }
+.bb-a2ui .a2ui-text h1, .bb-a2ui .a2ui-text h2, .bb-a2ui .a2ui-text h3,
+.bb-a2ui .a2ui-text h4, .bb-a2ui .a2ui-text h5, .bb-a2ui .a2ui-text h6 { color: var(--foreground); letter-spacing: normal; }
+.bb-a2ui .a2ui-text h1 { font-size: var(--text-lg, 1.125rem); line-height: 1.5rem; font-weight: 600; }
+.bb-a2ui .a2ui-text h2 { font-size: var(--text-base, 0.9375rem); line-height: 1.375rem; font-weight: 600; }
+.bb-a2ui .a2ui-text h3 { font-size: var(--text-sm, 0.8125rem); line-height: 1.25rem; font-weight: 600; }
+.bb-a2ui .a2ui-text h4 { font-size: var(--text-sm, 0.8125rem); line-height: 1.25rem; font-weight: 500; }
+.bb-a2ui .a2ui-text h5, .bb-a2ui .a2ui-text h6 { font-size: var(--text-xs, 0.75rem); line-height: 1rem; font-weight: 600; text-transform: uppercase; color: var(--muted-foreground); }
+.bb-a2ui .a2ui-text strong { font-weight: 600; }
+.bb-a2ui .a2ui-text.a2ui-text-caption { font-size: var(--text-xs, 0.75rem); line-height: 1rem; color: var(--muted-foreground); }
+/* The catalog wraps captions in <em>; bb captions are muted, not italic. */
+.bb-a2ui .a2ui-text.a2ui-text-caption > em { font-style: normal; }
+.bb-a2ui .a2ui-text.a2ui-text-caption p { font-size: inherit; line-height: inherit; }
+/* A caption right under a heading reads as its subtitle. */
+.bb-a2ui a2ui-basic-text:has(h1, h2, h3, h4) + a2ui-basic-text > .a2ui-text-caption { margin-top: -0.5rem; }
+.bb-a2ui .a2ui-text a { color: inherit; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in oklab, currentColor 40%, transparent); }
+.bb-a2ui .a2ui-text a:hover { text-decoration-color: currentColor; }
+.bb-a2ui .a2ui-text code { font-family: var(--font-mono); font-size: var(--text-xs, 0.75rem); background: color-mix(in oklab, var(--muted) 70%, transparent); border-radius: 4px; padding: 0.125rem 0.375rem; }
+.bb-a2ui .a2ui-text pre { font-family: var(--font-mono); font-size: var(--text-xs, 0.75rem); background: color-mix(in oklab, var(--muted) 70%, transparent); border-radius: var(--radius-md, 6px); padding: 0.5rem 0.75rem; overflow-x: auto; }
+.bb-a2ui .a2ui-text pre code { background: none; padding: 0; }
+.bb-a2ui .a2ui-text blockquote { border-left: 2px solid var(--border); padding-left: 0.75rem; color: var(--muted-foreground); }
+
+/* Labels (TextField, ChoicePicker, Slider, DateTime): text-sm / 500 */
+.bb-a2ui a2ui-basic-textfield > label, .bb-a2ui a2ui-choicepicker > label,
+.bb-a2ui .a2ui-slider-header, .bb-a2ui .a2ui-date-time-label {
+  font-size: var(--text-sm, 0.8125rem); line-height: 1.25rem; font-weight: 500; color: var(--foreground);
+}
+.bb-a2ui a2ui-basic-textfield, .bb-a2ui .a2ui-date-time-container, .bb-a2ui .a2ui-slider-container { gap: 0.375rem; }
+.bb-a2ui a2ui-choicepicker > .a2ui-choice-picker, .bb-a2ui a2ui-choicepicker { gap: 0.375rem; }
+
+/* Inputs: bb Input — h-8, text-sm, rounded-md, border-input, ring-2 ring/20 on focus */
 .bb-a2ui .a2ui-textfield, .bb-a2ui .a2ui-date-time-input, .bb-a2ui .a2ui-filter-input {
-  font-size: 0.875rem; line-height: 1.25rem; min-height: 2rem;
-  transition: border-color 120ms, box-shadow 120ms;
+  font-size: var(--text-sm, 0.8125rem); line-height: 1.25rem; min-height: 2rem;
+  background: transparent; color: var(--foreground);
+  transition: border-color 150ms, box-shadow 150ms;
 }
-.bb-a2ui .a2ui-textfield::placeholder { color: var(--muted-foreground); }
+.bb-a2ui .a2ui-textfield::placeholder, .bb-a2ui .a2ui-filter-input::placeholder { color: var(--muted-foreground); }
 .bb-a2ui .a2ui-textfield:focus, .bb-a2ui .a2ui-date-time-input:focus, .bb-a2ui .a2ui-filter-input:focus {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 30%, transparent);
+  outline: none; border-color: var(--input); box-shadow: var(--_bb-a2ui-focus);
 }
-.bb-a2ui textarea.a2ui-textfield { min-height: 4.5rem; resize: vertical; }
+.bb-a2ui .a2ui-textfield.a2ui-invalid { border-color: var(--destructive); }
+.bb-a2ui textarea.a2ui-textfield { min-height: 4.5rem; padding-top: 0.375rem; padding-bottom: 0.375rem; resize: vertical; }
 .bb-a2ui .a2ui-textfield:read-only { color: var(--muted-foreground); }
-.bb-a2ui label, .bb-a2ui .a2ui-slider-header, .bb-a2ui .a2ui-date-time-label { color: var(--foreground); }
-.bb-a2ui .a2ui-slider, .bb-a2ui input[type="checkbox"], .bb-a2ui input[type="radio"] { accent-color: var(--primary); }
+.bb-a2ui .a2ui-error-message { color: var(--destructive-text, var(--destructive)); font-size: var(--text-xs, 0.75rem); line-height: 1rem; }
+
+/* Checkbox: bb Checkbox — size-4, rounded-sm, border-input, shadow-xs; checked = foreground fill + check */
+.bb-a2ui label.a2ui-checkbox { font-size: var(--text-sm, 0.8125rem); line-height: 1.25rem; font-weight: 400; color: var(--foreground); gap: 0.5rem; align-items: flex-start; }
+.bb-a2ui label.a2ui-checkbox input[type="checkbox"], .bb-a2ui .a2ui-option-input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; position: relative; flex-shrink: 0;
+  width: 1rem; height: 1rem; margin: 0.125rem 0 0; padding: 0;
+  border: 1px solid var(--input); border-radius: 4px; background: transparent;
+  box-shadow: var(--shadow-xs, none); cursor: pointer; transition: background-color 150ms, border-color 150ms, box-shadow 150ms;
+}
+.bb-a2ui label.a2ui-checkbox input[type="checkbox"]:checked, .bb-a2ui .a2ui-option-input[type="checkbox"]:checked {
+  background: var(--foreground); border-color: var(--foreground);
+}
+.bb-a2ui label.a2ui-checkbox input[type="checkbox"]:checked::after, .bb-a2ui .a2ui-option-input[type="checkbox"]:checked::after {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 0.875rem; height: 0.875rem; background: var(--background);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.bb-a2ui label.a2ui-checkbox input[type="checkbox"]:focus-visible, .bb-a2ui .a2ui-option-input:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--ring); }
+.bb-a2ui label.a2ui-checkbox:has(input:disabled) { cursor: not-allowed; opacity: 0.5; }
+.bb-a2ui .a2ui-option-input[type="radio"] { accent-color: var(--foreground); width: 1rem; height: 1rem; margin: 0; }
+.bb-a2ui .a2ui-option-label { font-size: var(--text-sm, 0.8125rem); line-height: 1.25rem; gap: 0.5rem; }
+
+/* Slider: bb has no native slider; draw it like bb's Switch (bg-input track, foreground thumb). */
 .bb-a2ui .a2ui-slider-container { margin: 0; width: auto; }
-.bb-a2ui label.a2ui-checkbox { font-weight: 400; font-size: 0.875rem; }
-.bb-a2ui .a2ui-option-label { font-size: 0.875rem; }
-.bb-a2ui .a2ui-chip { line-height: 1.5rem; }
-.bb-a2ui .a2ui-chip:not(.a2ui-chip-selected):hover { background: var(--accent); }
-.bb-a2ui .a2ui-error-message { color: var(--destructive-text, var(--destructive)); }
-.bb-a2ui .a2ui-text a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
-.bb-a2ui .a2ui-text code { font-family: var(--font-mono); font-size: 0.8125rem; background: var(--muted); border-radius: 4px; padding: 0 0.25rem; }
-.bb-a2ui .a2ui-tab-button { font-size: 0.875rem; }
+.bb-a2ui .a2ui-slider-value { font-variant-numeric: tabular-nums; color: var(--muted-foreground); font-weight: 400; }
+.bb-a2ui input.a2ui-slider {
+  appearance: none; -webkit-appearance: none; width: 100%; height: 1rem; margin: 0; background: transparent; cursor: pointer;
+}
+.bb-a2ui input.a2ui-slider::-webkit-slider-runnable-track { height: 0.25rem; border-radius: 999px; background: var(--input); }
+.bb-a2ui input.a2ui-slider::-moz-range-track { height: 0.25rem; border-radius: 999px; background: var(--input); }
+.bb-a2ui input.a2ui-slider::-moz-range-progress { height: 0.25rem; border-radius: 999px; background: var(--foreground); }
+.bb-a2ui input.a2ui-slider::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 1rem; height: 1rem; margin-top: -0.375rem; border-radius: 999px;
+  background: var(--background); border: 1.5px solid var(--foreground); box-shadow: var(--shadow-xs, none);
+  transition: box-shadow 150ms;
+}
+.bb-a2ui input.a2ui-slider::-moz-range-thumb {
+  width: 0.8125rem; height: 0.8125rem; border-radius: 999px; background: var(--background); border: 1.5px solid var(--foreground);
+}
+.bb-a2ui input.a2ui-slider:focus { outline: none; }
+.bb-a2ui input.a2ui-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 20%, transparent); }
+.bb-a2ui input.a2ui-slider:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 20%, transparent); }
+
+/* Chips: bb pressed-toggle buttons (h-7, rounded-md, text-xs/500; pressed = state-active) */
+.bb-a2ui .a2ui-chips-group { gap: 0.375rem; }
+.bb-a2ui .a2ui-chip {
+  display: inline-flex; align-items: center; height: 1.75rem; padding: 0 0.625rem;
+  border: 1px solid var(--border); border-radius: var(--radius-md, calc(var(--radius) - 2px));
+  background: transparent; color: var(--muted-foreground);
+  font-size: var(--text-xs, 0.75rem); line-height: 1rem; font-weight: 500;
+  transition: background-color 150ms, color 150ms, border-color 150ms;
+}
+.bb-a2ui .a2ui-chip:hover { background: var(--state-hover, var(--accent)); color: var(--foreground); transition-duration: 0ms; }
+.bb-a2ui .a2ui-chip.a2ui-chip-selected, .bb-a2ui .a2ui-chip.a2ui-chip-selected:hover {
+  background: var(--state-active, var(--accent)); color: var(--foreground); border-color: var(--input);
+}
+.bb-a2ui .a2ui-chip:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--ring); }
+
+/* Dividers sit in the column gap */
+.bb-a2ui .a2ui-divider { border-top-color: var(--border); }
+
+/* Lists: rows sit flush, nested columns (name + caption) stay tight */
+.bb-a2ui .a2ui-list { padding-inline-start: 0; }
+.bb-a2ui .a2ui-list a2ui-basic-column { --a2ui-column-gap: 0.125rem; gap: 0.125rem; }
+.bb-a2ui .a2ui-list a2ui-basic-row { --a2ui-row-gap: 0.625rem; gap: 0.625rem; }
+
+/* Tabs */
+.bb-a2ui .a2ui-tab-bar { gap: 0.25rem; }
+.bb-a2ui .a2ui-tab-button { font-size: var(--text-sm, 0.8125rem); padding: 0.375rem 0.5rem; }
+.bb-a2ui .a2ui-tab-button.a2ui-tab-button-active { border-bottom-color: var(--foreground); }
+.bb-a2ui .a2ui-tab-content { padding: 0.75rem 0 0; }
+
+/* Buttons (React): bb Button size sm — h-8, px-3, text-xs/500, rounded-md */
+.bb-a2ui .bb-a2ui-btn {
+  display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 0.375rem;
+  height: 2rem; padding: 0 0.75rem; border-radius: var(--radius-md, calc(var(--radius) - 2px));
+  font-size: var(--text-xs, 0.75rem); line-height: 1rem; font-weight: 500; white-space: nowrap; cursor: pointer;
+  border: 1px solid transparent; background: transparent; color: var(--foreground);
+  transition: background-color 150ms, color 150ms, border-color 150ms;
+}
+.bb-a2ui .bb-a2ui-btn:hover { transition-duration: 0ms; }
+.bb-a2ui .bb-a2ui-btn .a2ui-text, .bb-a2ui .bb-a2ui-btn .a2ui-text p { font-size: inherit; line-height: inherit; font-weight: inherit; color: inherit; margin: 0; }
+.bb-a2ui .bb-a2ui-btn:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--ring); }
+.bb-a2ui .bb-a2ui-btn:disabled { cursor: default; opacity: 0.5; }
+.bb-a2ui .bb-a2ui-btn[data-variant="primary"] { background: var(--foreground); color: var(--background); }
+.bb-a2ui .bb-a2ui-btn[data-variant="primary"]:hover:not(:disabled) { background: color-mix(in oklab, var(--foreground) 90%, transparent); }
+.bb-a2ui .bb-a2ui-btn[data-variant="default"] { border-color: var(--input); }
+.bb-a2ui .bb-a2ui-btn[data-variant="default"]:hover:not(:disabled) { background: var(--state-hover, var(--accent)); }
+.bb-a2ui .bb-a2ui-btn[data-variant="borderless"] { color: var(--muted-foreground); padding: 0 0.625rem; }
+.bb-a2ui .bb-a2ui-btn[data-variant="borderless"]:hover:not(:disabled) { background: var(--state-hover, var(--accent)); color: var(--foreground); }
+.bb-a2ui a2ui-basic-row:has(> a2ui-react-button) { align-items: center; }
 `;
 
 // Contains a render crash to one surface instead of the whole panel/message, and shows why.
@@ -233,13 +374,8 @@ const BbA2uiButton = createComponentImplementation(ButtonApi, ({ props, buildChi
         props.action?.();
       }}
       style={{ ["--_a2ui-text-color" as string]: "currentColor", ["--_a2ui-text-margin" as string]: "0" }}
-      className={clsx(
-        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap text-sm font-medium transition-colors",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default disabled:opacity-50",
-        variant === "primary" && "h-8 rounded-md bg-primary px-3 text-primary-foreground hover:bg-primary/90",
-        variant === "default" && "h-8 rounded-md border border-border bg-background px-3 text-foreground hover:bg-accent",
-        variant === "borderless" && "h-auto rounded-sm px-0 text-foreground underline-offset-4 hover:underline",
-      )}
+      data-variant={variant}
+      className="bb-a2ui-btn"
     >
       {props.child ? buildChild(props.child) : null}
       {status === "pending" ? (
