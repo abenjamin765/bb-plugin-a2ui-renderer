@@ -8,7 +8,7 @@
 // Uses @a2ui/react with the web_core basic catalog (light-DOM Lit elements
 // themed through --a2ui-* CSS variables mapped onto bb's tokens), with Button
 // and Icon replaced by React implementations that look like bb controls.
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Component, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import {
   definePluginApp,
@@ -113,6 +113,23 @@ const THEME_CSS = `
 .bb-a2ui .a2ui-text code { font-family: var(--font-mono); font-size: 0.8125rem; background: var(--muted); border-radius: 4px; padding: 0 0.25rem; }
 .bb-a2ui .a2ui-tab-button { font-size: 0.875rem; }
 `;
+
+// Contains a render crash to one surface instead of the whole panel/message, and shows why.
+class SurfaceBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    return (
+      <div role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        Couldn't render this surface: {error.message}
+      </div>
+    );
+  }
+}
 
 let themeInjected = false;
 function ensureTheme() {
@@ -251,7 +268,15 @@ function errorText(cause: unknown) {
  * Actions go to `onAction` when given (awaitAction mode), else to the
  * server, which sends them into the originating thread.
  */
-function SurfaceRenderer({
+function SurfaceRenderer(props: Parameters<typeof SurfaceRendererInner>[0]) {
+  return (
+    <SurfaceBoundary>
+      <SurfaceRendererInner {...props} />
+    </SurfaceBoundary>
+  );
+}
+
+function SurfaceRendererInner({
   surfaceId,
   threadId,
   onAction,
