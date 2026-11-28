@@ -495,6 +495,7 @@ function SurfaceList() {
     Array<{ id: string; name: string; createdAt: string; updatedAt: string; source?: string }>
   >([]);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
 
   const refetch = useCallback(() => {
     rpc.call("list_surfaces").then(
@@ -511,6 +512,7 @@ function SurfaceList() {
 
   const handleDelete = async (id: string) => {
     await rpc.call("delete_surface", { id });
+    if (selected === id) setSelected(null);
     refetch();
   };
 
@@ -518,9 +520,16 @@ function SurfaceList() {
     <div className="h-full min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto box-content w-full max-w-3xl px-4 pb-4 pt-3 md:px-5 md:pt-4">
         <p className="text-sm text-muted-foreground">
-          Manage A2UI surfaces. Surfaces render inline in chat via{" "}
+          Click a surface to preview it. Buttons in previews don't message any agent.
+          In chat, surfaces render via{" "}
           <code className="rounded bg-muted px-1 py-0.5 text-xs">::a2ui-inline{"{surface=\"id\"}"}</code>.
         </p>
+
+        {selected ? (
+          <div className="mt-4">
+            <SurfaceRenderer key={selected} surfaceId={selected} onAction={async () => {}} />
+          </div>
+        ) : null}
 
         {error ? (
           <p className="mt-3 text-sm text-destructive" role="alert">{error}</p>
@@ -532,7 +541,17 @@ function SurfaceList() {
           ) : (
             <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
               {summaryList.map((s) => (
-                <li key={s.id} className="flex items-center gap-3 px-4 py-2.5">
+                <li
+                  key={s.id}
+                  className={clsx(
+                    "flex cursor-pointer items-center gap-3 px-4 py-2.5 hover:bg-accent/50",
+                    selected === s.id && "bg-accent",
+                  )}
+                  tabIndex={0}
+                  aria-selected={selected === s.id}
+                  onClick={() => setSelected(selected === s.id ? null : s.id)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) setSelected(selected === s.id ? null : s.id); }}
+                >
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">
                     {s.name}
                     <span className="ml-2 font-mono text-xs text-muted-foreground">
@@ -547,7 +566,7 @@ function SurfaceList() {
                   <button
                     type="button"
                     className="rounded px-2 py-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                    onClick={() => handleDelete(s.id)}
+                    onClick={(e) => { e.stopPropagation(); void handleDelete(s.id); }}
                     title="Delete surface"
                   >
                     ✕
