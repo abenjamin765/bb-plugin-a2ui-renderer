@@ -1,0 +1,110 @@
+[
+  {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "task-intake",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+    }
+  },
+  {
+    "version": "1.0",
+    "updateComponents": {
+      "surfaceId": "task-intake",
+      "components": [
+        { "id": "root", "component": "Card", "child": "col" },
+        {
+          "id": "col",
+          "component": "Column",
+          "children": ["title", "caption", "div1", "goal", "areas", "risk", "effort", "draft", "div2", "actions"]
+        },
+        { "id": "title", "component": "Text", "text": "### New task brief" },
+        { "id": "caption", "component": "Text", "variant": "caption", "text": "Fill this in — the agent starts as soon as you submit." },
+        { "id": "div1", "component": "Divider" },
+        {
+          "id": "goal",
+          "component": "TextField",
+          "label": "Goal",
+          "variant": "longText",
+          "placeholder": "What should the agent build or fix?",
+          "value": { "@path": "/form/goal" }
+        },
+        {
+          "id": "areas",
+          "component": "ChoicePicker",
+          "label": "Areas in scope",
+          "variant": "multipleSelection",
+          "displayStyle": "chips",
+          "options": [
+            { "label": "API", "value": "api" },
+            { "label": "UI", "value": "ui" },
+            { "label": "Tests", "value": "tests" },
+            { "label": "Docs", "value": "docs" },
+            { "label": "Migrations", "value": "migrations" }
+          ],
+          "value": { "@path": "/form/areas" }
+        },
+        {
+          "id": "risk",
+          "component": "ChoicePicker",
+          "label": "Risk tolerance",
+          "variant": "mutuallyExclusive",
+          "displayStyle": "chips",
+          "options": [
+            { "label": "Conservative", "value": "conservative" },
+            { "label": "Balanced", "value": "balanced" },
+            { "label": "Aggressive", "value": "aggressive" }
+          ],
+          "value": { "@path": "/form/risk" }
+        },
+        {
+          "id": "effort",
+          "component": "Slider",
+          "label": "Thoroughness (1 = quick fix, 5 = exhaustive)",
+          "min": 1,
+          "max": 5,
+          "value": { "@path": "/form/effort" }
+        },
+        {
+          "id": "draft",
+          "component": "CheckBox",
+          "label": "Open a draft PR when done",
+          "value": { "@path": "/form/draftPr" }
+        },
+        { "id": "div2", "component": "Divider" },
+        { "id": "actions", "component": "Row", "children": ["skipBtn", "startBtn"], "justify": "end" },
+        { "id": "skipTxt", "component": "Text", "text": "Skip — use defaults" },
+        {
+          "id": "skipBtn",
+          "component": "Button",
+          "child": "skipTxt",
+          "variant": "borderless",
+          "action": { "event": { "name": "intake_skip", "context": { "source": "task-intake" } } }
+        },
+        { "id": "startTxt", "component": "Text", "text": "Start task" },
+        {
+          "id": "startBtn",
+          "component": "Button",
+          "child": "startTxt",
+          "variant": "primary",
+          "action": { "event": { "name": "intake_submit", "context": { "source": "task-intake" } } }
+        }
+      ]
+    }
+  },
+  {
+    "version": "1.0",
+    "updateDataModel": {
+      "surfaceId": "task-intake",
+      "path": "/",
+      "value": {
+        "form": {
+          "goal": "",
+          "areas": ["tests"],
+          "risk": ["balanced"],
+          "effort": 3,
+          "draftPr": true
+        }
+      }
+    }
+  }
+]

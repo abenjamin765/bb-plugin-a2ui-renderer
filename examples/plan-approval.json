@@ -1,0 +1,81 @@
+[
+  {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "plan-approval",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+    }
+  },
+  {
+    "version": "1.0",
+    "updateComponents": {
+      "surfaceId": "plan-approval",
+      "components": [
+        { "id": "root", "component": "Card", "child": "col" },
+        {
+          "id": "col",
+          "component": "Column",
+          "children": ["title", "meta", "div1", "optA", "optB", "optC", "picker", "div2", "feedback", "actions"]
+        },
+        { "id": "title", "component": "Text", "text": "### Approve refactor plan" },
+        { "id": "meta", "component": "Text", "variant": "caption", "text": "coordinator · plan auth-sessions-v3 · touches 2 engineer threads" },
+        { "id": "div1", "component": "Divider" },
+        { "id": "optA", "component": "Text", "text": "**A — Incremental (recommended)**  \n2 PRs, no downtime, keeps instant rollback." },
+        { "id": "optB", "component": "Text", "text": "**B — Big-bang cutover**  \n1 PR, fastest, but needs a maintenance window." },
+        { "id": "optC", "component": "Text", "text": "**C — Strangler behind gateway**  \nSlowest, isolates risk, adds infra to maintain." },
+        {
+          "id": "picker",
+          "component": "ChoicePicker",
+          "label": "Approach",
+          "variant": "mutuallyExclusive",
+          "displayStyle": "chips",
+          "options": [
+            { "label": "A — Incremental", "value": "a" },
+            { "label": "B — Big-bang", "value": "b" },
+            { "label": "C — Strangler", "value": "c" }
+          ],
+          "value": { "@path": "/form/option" }
+        },
+        { "id": "div2", "component": "Divider" },
+        {
+          "id": "feedback",
+          "component": "TextField",
+          "label": "Feedback (optional)",
+          "variant": "longText",
+          "placeholder": "Why this option? What should change?",
+          "value": { "@path": "/form/feedback" }
+        },
+        { "id": "actions", "component": "Row", "children": ["rejectBtn", "approveBtn"], "justify": "end" },
+        { "id": "rejectTxt", "component": "Text", "text": "Request changes" },
+        {
+          "id": "rejectBtn",
+          "component": "Button",
+          "child": "rejectTxt",
+          "variant": "default",
+          "action": { "event": { "name": "plan_request_changes", "context": { "planId": "auth-sessions-v3" } } }
+        },
+        { "id": "approveTxt", "component": "Text", "text": "Approve selected option" },
+        {
+          "id": "approveBtn",
+          "component": "Button",
+          "child": "approveTxt",
+          "variant": "primary",
+          "action": { "event": { "name": "plan_approve", "context": { "planId": "auth-sessions-v3" } } }
+        }
+      ]
+    }
+  },
+  {
+    "version": "1.0",
+    "updateDataModel": {
+      "surfaceId": "plan-approval",
+      "path": "/",
+      "value": {
+        "form": {
+          "option": ["a"],
+          "feedback": ""
+        }
+      }
+    }
+  }
+]

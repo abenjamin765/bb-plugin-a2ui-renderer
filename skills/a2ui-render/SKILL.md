@@ -5,100 +5,120 @@ description: Render interactive A2UI (Agent-to-User Interface) surfaces inside B
 
 # A2UI Renderer
 
-Render native, interactive UI surfaces inside BB using the **a2ui_render** tool.
-A2UI surfaces use declarative JSON messages that BB renders as real React
-components with live data binding, not static HTML or text.
+Render native, interactive UI surfaces inside BB chat with the **a2ui_render**
+tool: declarative JSON messages → real React components with live data binding
+and two-way actions. See `USE_CASES.md` for when this pays off and `examples/`
+for complete, validated payloads.
 
-## When to use
+## When to use a2ui_render vs markdown vs inline-vis
 
-- Show a form, dashboard, card, list, or interactive widget
-- Present structured data that benefits from visual layout (not tables)
-- Give the user buttons, sliders, or other interactive controls
-- Display multi-step flows or wizards
+| Need | Use |
+|------|-----|
+| Prose, code, plans, one-off status | **Markdown** (default — cheapest) |
+| Charts, diagrams, pixel-exact mockups | **inline-vis HTML** |
+| User input (forms, pickers, checkboxes) | **a2ui_render** |
+| A decision/approval that must come back as typed data | **a2ui_render** (+ `awaitAction: true` to block) |
+| A board you update live as work progresses | **a2ui_render** (re-render same `surfaceId`) |
 
-## Components (Basic Catalog v1.0)
-
-### Layout
-- **Column** — vertical stack. `children: ["id1", "id2"]`
-- **Row** — horizontal stack. `children: ["id1", "id2"]`
-- **Card** — bordered container. `child: "childId"`
-
-### Content
-- **Text** — plain text or simple Markdown. `text: "hello"` or `text: {"@path": "/title"}`
-- **Image** — `url: "https://..."`, `description: "alt text"`, `variant: "icon"|"avatar"|"smallFeature"|"mediumFeature"|"largeFeature"|"header"`
-- **Icon** — `name: "home"|"search"|"settings"|"check"|"close"|...` (see full list below)
-- **Divider** — horizontal rule, no props
-
-### Interactive
-- **Button** — `child: "textId"`, `variant: "primary"|"secondary"|"text"`, `action: { event: { name: "my_action", context: { key: "value" } } }`
-- **TextField** — `label: "Name"`, `value: {"@path": "/form/name"}`, `placeholder: "..."`, `variant: "text"|"number"|"email"|"password"|"multiline"`, `readOnly: true`
-- **Switch** — `label: "Enable"`, `value: {"@path": "/enabled"}`
-- **Slider** — `label: "Volume"`, `value: {"@path": "/volume"}`, `min: 0`, `max: 100`, `step: 1`
-- **Chip** — `label: "Tag"`, `selected: {"@path": "/selected"}`
-- **CheckBox** — `label: "Accept"`, `value: {"@path": "/accepted"}`
-- **RadioButtonGroup** — `label: "Choose"`, `options: [{"value":"a","label":"A"},{"value":"b","label":"B"}]`, `value: {"@path": "/choice"}`
-
-### Data display
-- **List** — `children: {"path": "/items", "componentId": "itemTemplate"}`, `direction: "vertical"|"horizontal"`
-- **ProgressBar** — `value: {"@path": "/progress"}`, `max: 100`
-- **Spinner** — loading indicator, no props
-- **Badge** — `label: "New"`, `variant: "default"|"secondary"|"destructive"`
-
-### Full icon names
-`accountCircle, add, arrowBack, arrowForward, attachFile, calendarToday, call, camera, check, close, delete, download, edit, event, error, fastForward, favorite, favoriteOff, folder, help, home, info, locationOn, lock, lockOpen, mail, menu, moreVert, moreHoriz, notificationsOff, notifications, pause, payment, person, phone, photo, play, print, refresh, rewind, search, send, settings, share, shoppingCart, skipNext, skipPrevious, star, starHalf, starOff, stop, upload, visibility, visibilityOff, volumeDown, volumeMute, volumeOff, volumeUp, warning`
+Rule of thumb: A2UI earns its cost only when there is **interaction**, **live
+updates**, or **structured data coming back**. Otherwise write markdown.
 
 ## Message format (v1.0)
 
-Every surface needs three message types:
+Every surface needs all three message types, each with `"version": "1.0"`:
 
 ```json
 [
-  {
-    "version": "1.0",
+  { "version": "1.0",
     "createSurface": {
       "surfaceId": "my-surface",
-      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
-    }
-  },
-  {
-    "version": "1.0",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json" } },
+  { "version": "1.0",
     "updateComponents": {
       "surfaceId": "my-surface",
       "components": [
-        { "id": "root", "component": "Card", "child": "content" },
-        { "id": "content", "component": "Column", "children": ["title", "body", "btn"] },
-        { "id": "title", "component": "Text", "text": {"@path": "/title"} },
-        { "id": "body", "component": "Text", "text": {"@path": "/body"} },
-        { "id": "btnText", "component": "Text", "text": "Click me" },
-        {
-          "id": "btn",
-          "component": "Button",
-          "child": "btnText",
-          "variant": "primary",
-          "action": { "event": { "name": "clicked", "context": {} } }
-        }
-      ]
-    }
-  },
-  {
-    "version": "1.0",
+        { "id": "root", "component": "Card", "child": "col" },
+        { "id": "col", "component": "Column", "children": ["title", "okBtn"] },
+        { "id": "title", "component": "Text", "text": { "@path": "/title" } },
+        { "id": "okTxt", "component": "Text", "text": "Done" },
+        { "id": "okBtn", "component": "Button", "child": "okTxt", "variant": "primary",
+          "action": { "event": { "name": "done", "context": { "ref": "42" } } } }
+      ] } },
+  { "version": "1.0",
     "updateDataModel": {
-      "surfaceId": "my-surface",
-      "path": "/",
-      "value": {
-        "title": "Hello A2UI",
-        "body": "This renders as native BB components."
-      }
-    }
-  }
+      "surfaceId": "my-surface", "path": "/", "value": { "title": "Hello" } } }
 ]
 ```
 
-### Data binding
+- The root component **must have id `"root"`**; make it a `Card`.
+- `child` takes one id; `children` takes an array of ids. IDs unique per surface.
+- Bind data with `{"@path": "/field"}`; literals work too. Interpolate with
+  `{"@call": "formatString", "args": {"value": "Hi ${/name}"}}`.
+- **List templates:** `children: { "componentId": "row", "path": "/items" }` —
+  inside the template, bind item fields with *relative* paths: `{"@path": "name"}`.
 
-- `{"@path": "/fieldName"}` — binds to a field in the data model
-- `{"@call": "formatString", "args": {"value": "Hello ${/name}"}}` — string interpolation
-- Literal values work too: `"text": "Hello world"`
+## Components (Basic Catalog v1.0 — the real list)
+
+- **Layout:** `Column`, `Row` (`children`, `justify`, `align`, `weight`), `Card` (`child`), `List` (`children` ids or template, `direction`), `Tabs` (`tabs: [{title, child}]`), `Modal` (`trigger`, `content` ids), `Divider`
+- **Content:** `Text` (`text`, `variant: "caption"|"body"`, markdown ok), `Image`, `Video`, `AudioPlayer`
+- **Input:** `Button` (`child`, `variant: "default"|"primary"|"borderless"`, `action`),
+  `TextField` (`label`, `value`, `variant: "shortText"|"longText"|"number"|"obscured"`),
+  `CheckBox` (`label`, `value` bool),
+  `ChoicePicker` (`options: [{label, value}]`, `value` string-array, `variant: "mutuallyExclusive"|"multipleSelection"`, `displayStyle: "chips"|"checkbox"`),
+  `Slider` (`min`, `max` required, `value` number),
+  `DateTimeInput` (`value`, `enableDate`, `enableTime`)
+
+⚠️ **Do not use** `Switch`, `Chip`, `RadioButtonGroup`, `ProgressBar`, `Spinner`,
+or `Badge` — they are **not** in this catalog and fail validation. Use
+`CheckBox`, `ChoicePicker`, and `Text` status lines instead. **Avoid `Icon`**
+for now (renderer bug) — use text glyphs: `● ○ ■ ✓ ✗ ▮ →`.
+
+## Design guide
+
+1. **Card at the root, one Column inside.** Title as `### markdown` in a Text,
+   a `caption` Text under it for provenance ("coordinator · run #1847").
+2. **One primary action per surface.** The primary Button is the thing you
+   want clicked; everything else is `default` or `borderless`. Buttons go in a
+   right-aligned Row at the bottom (`"justify": "end"`).
+3. **Compact over complete.** A surface is a glanceable card, not a page —
+   ~10–15 components max. Long content belongs in a file the surface links to.
+4. **Bind, don't bake.** Anything that can change goes in the data model via
+   `@path`. To update live, call `a2ui_render` again with the **same
+   `surfaceId`** and a new `updateDataModel` — the surface re-renders in place.
+5. **Descriptive action names.** `plan_approve`, `test_mark_flaky` — never
+   `click`/`submit`. Put stable identifiers (`planId`, `pr`, `run`) in
+   `action.event.context`, not user-typed values (those ride in the data model).
+6. **Pre-fill sensible defaults** in the data model so one click is enough.
+
+## Recipes — copy from examples/
+
+Validated, renderable payloads; adapt the data model, keep the skeleton.
+
+1. **Decision/approval card** — `examples/plan-approval.json`: options with
+   rationale, chip picker, feedback field, approve/request-changes.
+2. **Task intake form** — `examples/task-intake.json`: longText goal,
+   multi-select chips, slider, checkbox, submit. Use `awaitAction: true` to
+   block the turn until the user submits or dismisses.
+3. **Live status board** — `examples/team-status.json`: List + template with
+   relative `@path` bindings; re-render the same `surfaceId` to update.
+4. **Checklist with per-row state** — `examples/pr-triage.json` or
+   `examples/release-checklist.json`: CheckBoxes bound per item, verdict
+   picker, primary submit.
+5. **Action triage card** — `examples/test-failures.json`: read-only list +
+   disposition buttons with `run`/`count` context.
+
+## Using the tool
+
+```
+a2ui_render(name: "Friendly name", messages: [...], awaitAction: false)
+```
+
+Returns a `::a2ui-inline{surface="id"}` directive — **include it on its own
+line in your reply** so the surface renders inline. Validation errors come
+back as text: fix the payload and retry. To re-show a stored surface later,
+emit the directive again yourself.
+
+CLI equivalent for hand-testing: `bb a2ui send examples/plan-approval.json --name "Plan approval"`.
 
 ## Actions
 
@@ -166,38 +186,3 @@ or, if the user dismisses it,
 The first action ends the wait, and later clicks do nothing. Use awaitAction
 for one decision: approve or reject, pick an option. Use inline mode for
 surfaces that stay up and take several actions.
-
-## Using the tool
-
-Call **a2ui_render** with:
-
-```
-name: "My Dashboard"  (optional friendly name)
-messages: [<a2ui messages array>]
-```
-
-The tool returns a confirmation and a directive that renders the surface
-inline in the chat. To re-render a stored surface later, include the
-directive `::a2ui-inline{surface="surface-id"}` in your response text.
-
-## Tips
-
-1. **Always** include all three message types: createSurface, updateComponents, updateDataModel
-2. Use `@path` bindings for dynamic data, not hardcoded strings in Text
-3. Keep component IDs unique within a surface
-4. The `child` property holds a single component ID; `children` holds an array
-5. Use Card as the outermost container for polished appearance
-6. Test your JSON is valid before calling the tool
-7. Use Markdown in Text for simple formatting: `**bold**`, `*italic*`, `### headings`
-8. For lists with templates, use the List component with a template component ID
-
-## Re-rendering a surface
-
-To show a previously stored surface again, include this directive in your
-response (on its own line):
-
-```
-::a2ui-inline{surface="surface-id"}
-```
-
-This renders the stored surface live, with any updates the agent has sent since.

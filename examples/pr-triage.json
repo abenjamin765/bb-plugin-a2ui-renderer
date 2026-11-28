@@ -1,0 +1,97 @@
+[
+  {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "pr-triage",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+    }
+  },
+  {
+    "version": "1.0",
+    "updateComponents": {
+      "surfaceId": "pr-triage",
+      "components": [
+        { "id": "root", "component": "Card", "child": "col" },
+        {
+          "id": "col",
+          "component": "Column",
+          "children": ["title", "caption", "div1", "hint", "fileList", "div2", "verdict", "notes", "actions"]
+        },
+        { "id": "title", "component": "Text", "text": "### PR #482 — Add rate limiting" },
+        { "id": "caption", "component": "Text", "variant": "caption", "text": "+312 −89 across 5 files · CI passing · needs 1 more approval" },
+        { "id": "div1", "component": "Divider" },
+        { "id": "hint", "component": "Text", "variant": "caption", "text": "Check each file as you review it:" },
+        {
+          "id": "fileList",
+          "component": "List",
+          "children": { "componentId": "fileRow", "path": "/files" }
+        },
+        {
+          "id": "fileRow",
+          "component": "CheckBox",
+          "label": { "@path": "path" },
+          "value": { "@path": "reviewed" }
+        },
+        { "id": "div2", "component": "Divider" },
+        {
+          "id": "verdict",
+          "component": "ChoicePicker",
+          "label": "Verdict",
+          "variant": "mutuallyExclusive",
+          "displayStyle": "chips",
+          "options": [
+            { "label": "Approve", "value": "approve" },
+            { "label": "Comment", "value": "comment" },
+            { "label": "Request changes", "value": "request_changes" }
+          ],
+          "value": { "@path": "/form/verdict" }
+        },
+        {
+          "id": "notes",
+          "component": "TextField",
+          "label": "Review summary",
+          "variant": "longText",
+          "placeholder": "Blocking issues, nits, questions…",
+          "value": { "@path": "/form/notes" }
+        },
+        { "id": "actions", "component": "Row", "children": ["openBtn", "submitBtn"], "justify": "end" },
+        { "id": "openTxt", "component": "Text", "text": "Open full diff" },
+        {
+          "id": "openBtn",
+          "component": "Button",
+          "child": "openTxt",
+          "variant": "borderless",
+          "action": { "event": { "name": "review_open_diff", "context": { "pr": 482 } } }
+        },
+        { "id": "submitTxt", "component": "Text", "text": "Submit review" },
+        {
+          "id": "submitBtn",
+          "component": "Button",
+          "child": "submitTxt",
+          "variant": "primary",
+          "action": { "event": { "name": "review_submit", "context": { "pr": 482 } } }
+        }
+      ]
+    }
+  },
+  {
+    "version": "1.0",
+    "updateDataModel": {
+      "surfaceId": "pr-triage",
+      "path": "/",
+      "value": {
+        "files": [
+          { "path": "src/middleware/rateLimit.ts", "reviewed": true },
+          { "path": "src/middleware/rateLimit.test.ts", "reviewed": true },
+          { "path": "src/server.ts", "reviewed": false },
+          { "path": "src/config/limits.ts", "reviewed": false },
+          { "path": "docs/api.md", "reviewed": false }
+        ],
+        "form": {
+          "verdict": [],
+          "notes": ""
+        }
+      }
+    }
+  }
+]

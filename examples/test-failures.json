@@ -1,0 +1,74 @@
+[
+  {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "test-triage",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+    }
+  },
+  {
+    "version": "1.0",
+    "updateComponents": {
+      "surfaceId": "test-triage",
+      "components": [
+        { "id": "root", "component": "Card", "child": "col" },
+        {
+          "id": "col",
+          "component": "Column",
+          "children": ["title", "caption", "div1", "failList", "div2", "actions"]
+        },
+        { "id": "title", "component": "Text", "text": "### 3 failing tests" },
+        { "id": "caption", "component": "Text", "variant": "caption", "text": "run #1847 · branch feat/cache · 142 passed, 3 failed" },
+        { "id": "div1", "component": "Divider" },
+        {
+          "id": "failList",
+          "component": "List",
+          "children": { "componentId": "failRow", "path": "/failures" }
+        },
+        { "id": "failRow", "component": "Column", "children": ["failName", "failErr"] },
+        { "id": "failName", "component": "Text", "text": { "@path": "name" } },
+        { "id": "failErr", "component": "Text", "variant": "caption", "text": { "@path": "error" } },
+        { "id": "div2", "component": "Divider" },
+        { "id": "actions", "component": "Row", "children": ["logsBtn", "flakyBtn", "rerunBtn"], "justify": "end" },
+        { "id": "logsTxt", "component": "Text", "text": "Open run logs" },
+        {
+          "id": "logsBtn",
+          "component": "Button",
+          "child": "logsTxt",
+          "variant": "borderless",
+          "action": { "event": { "name": "test_open_logs", "context": { "run": 1847 } } }
+        },
+        { "id": "flakyTxt", "component": "Text", "text": "Mark as flaky" },
+        {
+          "id": "flakyBtn",
+          "component": "Button",
+          "child": "flakyTxt",
+          "variant": "default",
+          "action": { "event": { "name": "test_mark_flaky", "context": { "run": 1847, "count": 3 } } }
+        },
+        { "id": "rerunTxt", "component": "Text", "text": "Re-run failures" },
+        {
+          "id": "rerunBtn",
+          "component": "Button",
+          "child": "rerunTxt",
+          "variant": "primary",
+          "action": { "event": { "name": "test_rerun", "context": { "run": 1847, "count": 3 } } }
+        }
+      ]
+    }
+  },
+  {
+    "version": "1.0",
+    "updateDataModel": {
+      "surfaceId": "test-triage",
+      "path": "/",
+      "value": {
+        "failures": [
+          { "name": "cache › evicts LRU entry when full", "error": "expected 3 evictions, got 2 — likely a real regression in 4f2a91c" },
+          { "name": "cache › persists across reloads", "error": "Timeout after 5000ms waiting for IndexedDB flush" },
+          { "name": "api › GET /cart returns stale totals", "error": "Assertion failed: total 4200 !== 4100 — cache invalidation?" }
+        ]
+      }
+    }
+  }
+]

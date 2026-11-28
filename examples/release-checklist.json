@@ -1,0 +1,76 @@
+[
+  {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "release-checklist",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+    }
+  },
+  {
+    "version": "1.0",
+    "updateComponents": {
+      "surfaceId": "release-checklist",
+      "components": [
+        { "id": "root", "component": "Card", "child": "col" },
+        {
+          "id": "col",
+          "component": "Column",
+          "children": ["title", "caption", "div1", "c1", "c2", "c3", "c4", "c5", "div2", "window", "actions"]
+        },
+        { "id": "title", "component": "Text", "text": "### Release v2.4.0" },
+        { "id": "caption", "component": "Text", "variant": "caption", "text": "Check items off — the release agent watches this surface and ships when you do." },
+        { "id": "div1", "component": "Divider" },
+        { "id": "c1", "component": "CheckBox", "label": "CHANGELOG updated", "value": { "@path": "/checks/changelog" } },
+        { "id": "c2", "component": "CheckBox", "label": "Migrations tested on staging backup", "value": { "@path": "/checks/migrations" } },
+        { "id": "c3", "component": "CheckBox", "label": "Feature flags set for gradual rollout", "value": { "@path": "/checks/flags" } },
+        { "id": "c4", "component": "CheckBox", "label": "Support + comms notified", "value": { "@path": "/checks/comms" } },
+        { "id": "c5", "component": "CheckBox", "label": "Rollback plan verified (previous image tagged)", "value": { "@path": "/checks/rollback" } },
+        { "id": "div2", "component": "Divider" },
+        {
+          "id": "window",
+          "component": "DateTimeInput",
+          "label": "Deploy window",
+          "enableDate": true,
+          "enableTime": true,
+          "value": { "@path": "/form/window" }
+        },
+        { "id": "actions", "component": "Row", "children": ["holdBtn", "shipBtn"], "justify": "end" },
+        { "id": "holdTxt", "component": "Text", "text": "Hold release" },
+        {
+          "id": "holdBtn",
+          "component": "Button",
+          "child": "holdTxt",
+          "variant": "borderless",
+          "action": { "event": { "name": "release_hold", "context": { "version": "2.4.0" } } }
+        },
+        { "id": "shipTxt", "component": "Text", "text": "Ship it" },
+        {
+          "id": "shipBtn",
+          "component": "Button",
+          "child": "shipTxt",
+          "variant": "primary",
+          "action": { "event": { "name": "release_ship", "context": { "version": "2.4.0" } } }
+        }
+      ]
+    }
+  },
+  {
+    "version": "1.0",
+    "updateDataModel": {
+      "surfaceId": "release-checklist",
+      "path": "/",
+      "value": {
+        "checks": {
+          "changelog": true,
+          "migrations": true,
+          "flags": false,
+          "comms": false,
+          "rollback": false
+        },
+        "form": {
+          "window": ""
+        }
+      }
+    }
+  }
+]
