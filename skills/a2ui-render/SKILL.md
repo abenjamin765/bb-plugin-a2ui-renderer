@@ -100,12 +100,72 @@ Every surface needs three message types:
 - `{"@call": "formatString", "args": {"value": "Hello ${/name}"}}` — string interpolation
 - Literal values work too: `"text": "Hello world"`
 
-### Actions
+## Actions
 
-Buttons dispatch events. The `action.event.name` is the event name, and
-`action.event.context` carries data. When the user clicks, the event fires
-but the surface stays as-is; the agent can send new `updateDataModel` or
-`updateComponents` messages to respond.
+A Button's `action.event` is delivered to **the thread that called
+`a2ui_render`** (stored with the surface). `context` values may be literals or
+bindings; bindings are resolved when the user clicks, so they carry what the
+user typed. Every action also carries the surface's whole data model.
+
+```json
+{ "id": "approve", "component": "Button", "child": "approveText", "variant": "primary",
+  "action": { "event": { "name": "approve_plan",
+    "context": { "choice": {"@path": "/form/choice"}, "planId": "auth-v3" } } } }
+```
+
+**Inside a List template**, relative paths resolve against the clicked row:
+`"context": {"itemId": {"@path": "id"}}` gives that row's `id`. Clicks on
+different rows are told apart by `context` (all rows share the template's
+`sourceComponentId`).
+
+### Inline mode (default): action arrives as a new message
+
+The user sees a short line (`A2UI action \`approve_plan\` on “Plan approval”`).
+You also get an agent-only part. If you are mid-turn it steers in; otherwise it
+starts a new turn:
+
+```
+[a2ui_action] The user triggered an action on A2UI surface "plan-approval". To update the surface, call a2ui_render again with the same surfaceId.
+{"type":"a2ui_action","surfaceId":"plan-approval","surfaceName":"Plan approval","action":"approve_plan","sourceComponentId":"approve","context":{"choice":["a"],"planId":"auth-v3"},"dataModel":{"form":{"choice":["a"],"feedback":"ship it"}}}
+```
+
+| field | meaning |
+|---|---|
+| `action` | `action.event.name` |
+| `sourceComponentId` | id of the Button (the template id for List rows) |
+| `context` | `action.event.context` with bindings resolved |
+| `dataModel` | the surface's full data model at click time (form fields, toggles) |
+
+The JSON is capped at about 6 KB and marked `…(truncated)` past that. While a
+send is in flight the surface's buttons are disabled, then the clicked button
+shows ✓ (or ⚠ on failure). The surface stays as it is until you change it.
+Respond by calling `a2ui_render` again with the **same surfaceId**. A
+re-render replaces the user's unsaved edits with your new data model.
+
+User edits (typing, toggles, sliders) are saved per surface and survive chat
+reloads, until the next re-render.
+
+### awaitAction: block until the user answers
+
+```
+a2ui_render(name: "Approve plan", messages: [...], awaitAction: true)
+```
+
+The surface replaces the composer, showing a **Dismiss** link. bb may first
+return "The request is shown to the user. A successful result will arrive
+separately…". If so, end your turn or do other work, without asking again. The
+final tool result is either
+
+```
+[a2ui_action]
+{"type":"a2ui_action","surfaceId":"await-test","surfaceName":"Await test","action":"approve","sourceComponentId":"yes","context":{"plan":"v2"},"dataModel":{}}
+```
+
+or, if the user dismisses it,
+`The user dismissed A2UI surface "<id>" without acting (<reason>).`
+The first action ends the wait, and later clicks do nothing. Use awaitAction
+for one decision: approve or reject, pick an option. Use inline mode for
+surfaces that stay up and take several actions.
 
 ## Using the tool
 
