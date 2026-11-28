@@ -61,17 +61,22 @@ Every surface needs all three message types, each with `"version": "1.0"`:
 
 - **Layout:** `Column`, `Row` (`children`, `justify`, `align`, `weight`), `Card` (`child`), `List` (`children` ids or template, `direction`), `Tabs` (`tabs: [{title, child}]`), `Modal` (`trigger`, `content` ids), `Divider`
 - **Content:** `Text` (`text`, `variant: "caption"|"body"`, markdown ok), `Image`, `Video`, `AudioPlayer`
-- **Input:** `Button` (`child`, `variant: "default"|"primary"|"borderless"`, `action`),
+- **Status (bb addition):** `Badge` (`text`, `tone: "neutral"|"info"|"success"|"warning"|"danger"`; both may be `@path`, so a data-model update re-tones it)
+- **Input:** `Button` (`child`, `variant: "default"|"primary"|"borderless"|"danger"`, `action`; `danger` is a bb addition for destructive actions),
   `TextField` (`label`, `value`, `variant: "shortText"|"longText"|"number"|"obscured"`),
   `CheckBox` (`label`, `value` bool),
   `ChoicePicker` (`options: [{label, value}]`, `value` string-array, `variant: "mutuallyExclusive"|"multipleSelection"`, `displayStyle: "chips"|"checkbox"`),
   `Slider` (`min`, `max` required, `value` number),
   `DateTimeInput` (`value`, `enableDate`, `enableTime`)
 
-⚠️ **Do not use** `Switch`, `Chip`, `RadioButtonGroup`, `ProgressBar`, `Spinner`,
-or `Badge` — they are **not** in this catalog and fail validation. Use
-`CheckBox`, `ChoicePicker`, and `Text` status lines instead. **Avoid `Icon`**
-for now (renderer bug) — use text glyphs: `● ○ ■ ✓ ✗ ▮ →`.
+`Badge` and the `danger` variant are bb extensions accepted under the basic
+catalogId; other A2UI renderers won't know them, so don't use them in surfaces
+meant to run outside bb.
+
+⚠️ **Do not use** `Switch`, `Chip`, `RadioButtonGroup`, `ProgressBar`, or
+`Spinner` — they are **not** in this catalog and fail validation. Use
+`CheckBox`, `ChoicePicker`, and `Badge` instead. `Icon` works (common names
+map to bb's icons).
 
 ## Design guide
 

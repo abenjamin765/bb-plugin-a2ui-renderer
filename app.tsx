@@ -135,7 +135,8 @@ const THEME_CSS = `
 .bb-a2ui .a2ui-text.a2ui-text-caption > em { font-style: normal; }
 .bb-a2ui .a2ui-text.a2ui-text-caption p { font-size: inherit; line-height: inherit; }
 /* A caption right under a heading reads as its subtitle. */
-.bb-a2ui a2ui-basic-text:has(h1, h2, h3, h4) + a2ui-basic-text > .a2ui-text-caption { margin-top: -0.5rem; }
+.bb-a2ui a2ui-basic-text:has(h1, h2, h3, h4) + a2ui-basic-text > .a2ui-text-caption,
+.bb-a2ui a2ui-basic-row:has(h1, h2, h3, h4) + a2ui-basic-text > .a2ui-text-caption { margin-top: -0.5rem; }
 .bb-a2ui .a2ui-text a { color: inherit; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in oklab, currentColor 40%, transparent); }
 .bb-a2ui .a2ui-text a:hover { text-decoration-color: currentColor; }
 .bb-a2ui .a2ui-text code { font-family: var(--font-mono); font-size: var(--text-xs, 0.75rem); background: color-mix(in oklab, var(--muted) 70%, transparent); border-radius: 4px; padding: 0.125rem 0.375rem; }

@@ -12,49 +12,23 @@
       "surfaceId": "team-status",
       "components": [
         { "id": "root", "component": "Card", "child": "col" },
-        {
-          "id": "col",
-          "component": "Column",
-          "children": ["title", "caption", "div1", "agentList", "div2", "summary", "actions"]
-        },
+        { "id": "col", "component": "Column", "children": ["title", "caption", "div1", "agentList", "div2", "summary", "actions"] },
         { "id": "title", "component": "Text", "text": "### Team: checkout-redesign" },
         { "id": "caption", "component": "Text", "variant": "caption", "text": "Live board — the coordinator re-renders this surface as agents report." },
         { "id": "div1", "component": "Divider" },
-        {
-          "id": "agentList",
-          "component": "List",
-          "children": { "componentId": "agentRow", "path": "/agents" }
-        },
-        {
-          "id": "agentRow",
-          "component": "Row",
-          "children": ["glyph", "infoCol", "stat"],
-          "align": "center"
-        },
-        { "id": "glyph", "component": "Text", "text": { "@path": "glyph" } },
+        { "id": "agentList", "component": "List", "children": { "componentId": "agentRow", "path": "/agents" } },
+        { "id": "agentRow", "component": "Row", "children": ["infoCol", "stat"], "align": "center" },
         { "id": "infoCol", "component": "Column", "children": ["name", "task"], "weight": 1 },
         { "id": "name", "component": "Text", "text": { "@path": "name" } },
         { "id": "task", "component": "Text", "variant": "caption", "text": { "@path": "task" } },
-        { "id": "stat", "component": "Text", "variant": "caption", "text": { "@path": "status" } },
+        { "id": "stat", "component": "Badge", "text": { "@path": "status" }, "tone": { "@path": "tone" } },
         { "id": "div2", "component": "Divider" },
         { "id": "summary", "component": "Text", "variant": "caption", "text": { "@path": "/summary" } },
         { "id": "actions", "component": "Row", "children": ["reassignBtn", "refreshBtn"], "justify": "end" },
         { "id": "reassignTxt", "component": "Text", "text": "Reassign blocked work" },
-        {
-          "id": "reassignBtn",
-          "component": "Button",
-          "child": "reassignTxt",
-          "variant": "default",
-          "action": { "event": { "name": "team_reassign", "context": { "team": "checkout-redesign", "blockedAgent": "critic" } } }
-        },
+        { "id": "reassignBtn", "component": "Button", "child": "reassignTxt", "variant": "default", "action": { "event": { "name": "team_reassign", "context": { "team": "checkout-redesign", "blockedAgent": "critic" } } } },
         { "id": "refreshTxt", "component": "Text", "text": "Refresh" },
-        {
-          "id": "refreshBtn",
-          "component": "Button",
-          "child": "refreshTxt",
-          "variant": "borderless",
-          "action": { "event": { "name": "team_refresh", "context": { "team": "checkout-redesign" } } }
-        }
+        { "id": "refreshBtn", "component": "Button", "child": "refreshTxt", "variant": "borderless", "action": { "event": { "name": "team_refresh", "context": { "team": "checkout-redesign" } } } }
       ]
     }
   },
@@ -65,10 +39,30 @@
       "path": "/",
       "value": {
         "agents": [
-          { "glyph": "●", "name": "engineer-1", "task": "Cart API refactor", "status": "running · 12m" },
-          { "glyph": "●", "name": "engineer-2", "task": "Payment form UI", "status": "running · 8m" },
-          { "glyph": "■", "name": "critic", "task": "Reviewing diff #481", "status": "blocked · needs secrets" },
-          { "glyph": "○", "name": "designer", "task": "Empty-state mocks", "status": "done" }
+          {
+            "name": "engineer-1",
+            "task": "Cart API refactor · 12m",
+            "status": "running",
+            "tone": "info"
+          },
+          {
+            "name": "engineer-2",
+            "task": "Payment form UI · 8m",
+            "status": "running",
+            "tone": "info"
+          },
+          {
+            "name": "critic",
+            "task": "Reviewing diff #481 · needs secrets",
+            "status": "blocked",
+            "tone": "warning"
+          },
+          {
+            "name": "designer",
+            "task": "Empty-state mocks",
+            "status": "done",
+            "tone": "success"
+          }
         ],
         "summary": "2 running · 1 blocked · 1 done — updated 30s ago"
       }
