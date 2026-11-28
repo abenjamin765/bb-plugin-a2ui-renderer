@@ -7,6 +7,7 @@ import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
+import { BADGE_TONES, bbValidationCatalog } from "./catalog";
 
 // ── Schemas ──────────────────────────────────────────────────────────────
 
@@ -61,7 +62,7 @@ export const rpcContract = defineRpcContract({
 // ── Validation ───────────────────────────────────────────────────────────
 
 const VALIDATION_CONFIG = { ...STRICT_VALIDATION, allowOrphanComponents: true };
-const COMPONENT_NAMES = Array.from(basicCatalog.components.keys()).join(", ");
+const COMPONENT_NAMES = Array.from(bbValidationCatalog.components.keys()).join(", ");
 
 /**
  * v1.0 renderers only resolve `{"@path"}` / `{"@call"}`; the schema also
@@ -87,8 +88,15 @@ function normalizeBindings(value: unknown): unknown {
  * Validate A2UI messages with the reference MessageProcessor (strict: known
  * components, valid props, root present, no dangling child references).
  * Returns the surface id, or an agent-readable error.
+ *
+ * Without a createSurface message the payload is a partial update (e.g. only
+ * updateDataModel) to an existing surface: `stored` supplies that surface's
+ * messages, the update is validated on top and appended to them.
  */
-export function validateMessages(raw: unknown): { surfaceId: string; messages: any[] } | { error: string } {
+export function validateMessages(
+  raw: unknown,
+  stored?: (surfaceId: string) => any[] | null,
+): { surfaceId: string; messages: any[]; partial: boolean } | { error: string } {
   let messages: unknown = raw;
   if (typeof messages === "string") {
     try {
@@ -105,18 +113,28 @@ export function validateMessages(raw: unknown): { surfaceId: string; messages: a
       ? { ...m, updateComponents: { ...m.updateComponents, components: normalizeBindings(m.updateComponents.components) } }
       : m,
   ) as any[];
-  const surfaceId = list.map((m) => m?.createSurface?.surfaceId).find((id) => typeof id === "string" && id);
+  let surfaceId = list.map((m) => m?.createSurface?.surfaceId).find((id) => typeof id === "string" && id);
+  let prior: any[] = [];
   if (!surfaceId) {
-    return {
-      error:
-        'No createSurface message found. The first message must be {"version":"1.0","createSurface":{"surfaceId":"my-id","catalogId":"' +
-        basicCatalog.id + '"}}.',
-    };
+    const target = list
+      .map((m) => m?.updateDataModel?.surfaceId ?? m?.updateComponents?.surfaceId)
+      .find((id) => typeof id === "string" && id);
+    const existing = target && stored ? stored(target) : null;
+    if (!target || !existing) {
+      return {
+        error:
+          (target ? `No surface "${target}" exists yet, and no` : "No") +
+          ' createSurface message found. The first message must be {"version":"1.0","createSurface":{"surfaceId":"my-id","catalogId":"' +
+          basicCatalog.id + '"}}. Only an existing surface takes a partial update (e.g. just updateDataModel).',
+      };
+    }
+    surfaceId = target;
+    prior = existing;
   }
   let errors: Array<{ error?: { code?: string; path?: string; message?: string } }>;
   try {
-    const processor = new MessageProcessor([basicCatalog], undefined, { validationConfig: VALIDATION_CONFIG });
-    errors = processor.processMessagesWithErrors(list) as any;
+    const processor = new MessageProcessor([bbValidationCatalog], undefined, { validationConfig: VALIDATION_CONFIG });
+    errors = processor.processMessagesWithErrors([...prior, ...list]) as any;
     processor.dispose();
   } catch (cause) {
     errors = [{ error: { code: "EXCEPTION", message: cause instanceof Error ? cause.message : String(cause) } }];
@@ -126,6 +144,9 @@ export function validateMessages(raw: unknown): { surfaceId: string; messages: a
       const err = e.error ?? {};
       return `- ${err.code ?? "ERROR"}${err.path ? ` at ${err.path}` : ""}: ${err.message ?? JSON.stringify(e)}`;
     });
+    if (errors.some((e) => /component 'Badge'/.test(e.error?.message ?? ""))) {
+      lines.push(`Badge takes {"text": <string|@path>, "tone": ${BADGE_TONES.map((t) => `"${t}"`).join("|")} (optional, or an @path)}.`);
+    }
     return {
       error: [
         `A2UI validation failed for surface "${surfaceId}" (nothing was stored):`,
@@ -137,7 +158,17 @@ export function validateMessages(raw: unknown): { surfaceId: string; messages: a
       ].join("\n"),
     };
   }
-  return { surfaceId, messages: list };
+  return { surfaceId, messages: compactMessages([...prior, ...list]), partial: prior.length > 0 };
+}
+
+/** Drop data-model updates that a later whole-model (`path: "/"`) update overwrites. */
+function compactMessages(messages: any[]): any[] {
+  const isRootSet = (m: any) =>
+    m?.updateDataModel && (m.updateDataModel.path === undefined || m.updateDataModel.path === "/") &&
+    m.updateDataModel.value !== undefined;
+  let last = -1;
+  messages.forEach((m, i) => { if (isRootSet(m)) last = i; });
+  return messages.filter((m, i) => !(i < last && m?.updateDataModel));
 }
 
 /** Keep JSON sent into a thread bounded. */
@@ -179,7 +210,8 @@ const agentToolInputSchema = {
     messages: {
       type: "array" as const,
       description:
-        "A2UI messages array. Must include createSurface, updateComponents, and updateDataModel messages. " +
+        "A2UI messages array. Must include createSurface, updateComponents, and updateDataModel messages, " +
+        "or only updateDataModel (same surfaceId) to update an existing surface's data. " +
         "Use version '1.0' for the latest protocol.",
       items: { type: "object" as const },
     },
@@ -246,6 +278,19 @@ export default async function plugin(bb: BbPluginApi) {
       // Omit when absent: RPC results must be JSON (no `undefined`).
       ...(dataModel === undefined ? {} : { dataModel }),
     };
+  }
+
+  /** Stored messages of a surface, for partial updates (sync: validation is sync). */
+  function storedMessages(id: string): any[] | null {
+    const row = db.prepare("SELECT messages FROM surfaces WHERE id = ?").get(id) as { messages?: string } | undefined;
+    const messages = row ? parseJson(row.messages, null) : null;
+    return Array.isArray(messages) && messages.length > 0 ? messages : null;
+  }
+
+  function surfaceName(given: unknown, surfaceId: string): string {
+    if (typeof given === "string" && given) return given;
+    const row = db.prepare("SELECT name FROM surfaces WHERE id = ?").get(surfaceId) as { name?: string } | undefined;
+    return row?.name || `Surface ${surfaceId}`;
   }
 
   async function readAllSurfaces(): Promise<Surface[]> {
@@ -374,22 +419,25 @@ export default async function plugin(bb: BbPluginApi) {
     name: "a2ui_render",
     description:
       "Render an interactive A2UI (Agent-to-User Interface) surface inline in the chat. " +
-      "Composes declarative UI components (cards, forms, lists, buttons, text, images) " +
+      "Composes declarative UI components (cards, forms, lists, buttons, text, images, status badges) " +
       "that render natively as React widgets with live data binding. " +
       `Use the Basic Catalog v1.0 components: ${COMPONENT_NAMES}. ` +
+      "bb adds Badge ({\"component\":\"Badge\",\"text\":<string|@path>,\"tone\":\"neutral\"|\"info\"|\"success\"|\"warning\"|\"danger\"|@path}) " +
+      "for status pills, and Button variant \"danger\" for destructive actions; keep the basic catalogId. " +
       "Always include createSurface, updateComponents, and updateDataModel messages, each with \"version\": \"1.0\". " +
+      "To update an existing surface's data only, send just an updateDataModel message with its surfaceId. " +
       "Payloads are validated; errors come back as text so you can fix and retry. " +
       "When the user presses a Button, its action arrives as a new message starting with [a2ui_action] " +
       "(or as this tool's result when awaitAction is true). Re-render with the same surfaceId to update it.",
     parameters: agentToolInputSchema,
     async execute(params: any, ctx) {
-      const checked = validateMessages(params?.messages);
+      const checked = validateMessages(params?.messages, storedMessages);
       if ("error" in checked) {
         return { content: [{ type: "text" as const, text: checked.error }], isError: true };
       }
       const surface = await upsertSurface({
         id: checked.surfaceId,
-        name: typeof params.name === "string" && params.name ? params.name : `Surface ${checked.surfaceId}`,
+        name: surfaceName(params?.name, checked.surfaceId),
         messages: checked.messages,
         source: "agent",
         threadId: ctx.threadId,
@@ -466,6 +514,7 @@ export default async function plugin(bb: BbPluginApi) {
               "",
               "Send A2UI messages to render a surface in BB.",
               "The messages file should contain a JSON array of A2UI messages.",
+              "Without createSurface, the messages update an existing surface (e.g. only updateDataModel).",
             ].join("\n"),
           };
         case "list": {
@@ -524,12 +573,12 @@ export default async function plugin(bb: BbPluginApi) {
             return { exitCode: 1, stderr: "Messages must be a JSON array." };
           }
 
-          const checked = validateMessages(messages);
+          const checked = validateMessages(messages, storedMessages);
           if ("error" in checked) return { exitCode: 1, stderr: checked.error };
 
           const surface = await upsertSurface({
             id: checked.surfaceId,
-            name: nameArg || `Surface ${checked.surfaceId}`,
+            name: surfaceName(nameArg, checked.surfaceId),
             messages: checked.messages,
             source: "cli",
             threadId: ctx?.threadId ?? null,
@@ -538,7 +587,7 @@ export default async function plugin(bb: BbPluginApi) {
           const directive = makeDirective(surface.id);
           return {
             exitCode: 0,
-            stdout: `Sent surface "${surface.name}" (${surface.id}) with ${messages.length} messages.\n\nRender inline with:\n${directive}`,
+            stdout: `${checked.partial ? "Updated" : "Sent"} surface "${surface.name}" (${surface.id}) with ${messages.length} messages.\n\nRender inline with:\n${directive}`,
           };
         }
         default:
