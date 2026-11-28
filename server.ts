@@ -210,6 +210,7 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   function rowToSurface(row: any): Surface {
+    const dataModel = parseJson(row.data_model, undefined);
     return {
       id: row.id,
       name: row.name || `Surface ${row.id.slice(0, 6)}`,
@@ -218,7 +219,8 @@ export default async function plugin(bb: BbPluginApi) {
       updatedAt: row.updated_at,
       source: row.source || undefined,
       threadId: row.thread_id ?? null,
-      dataModel: parseJson(row.data_model, undefined),
+      // Omit when absent: RPC results must be JSON (no `undefined`).
+      ...(dataModel === undefined ? {} : { dataModel }),
     };
   }
 
@@ -479,7 +481,8 @@ export default async function plugin(bb: BbPluginApi) {
           let jsonStr: string;
           if (jsonArg && jsonArg !== "--name") {
             const { readFileSync } = await import("node:fs");
-            jsonStr = readFileSync(jsonArg, "utf-8");
+            const { resolve } = await import("node:path");
+            jsonStr = readFileSync(resolve(ctx?.cwd ?? process.cwd(), jsonArg), "utf-8");
           } else {
             const { stdin } = await import("node:process");
             const chunks: Buffer[] = [];
