@@ -123,6 +123,22 @@ class SurfaceBoundary extends Component<{ children: ReactNode }, { error: Error 
   render() {
     const { error } = this.state;
     if (!error) return this.props.children;
+    // Custom elements can't be unregistered, so after a plugin hot reload the window keeps the old
+    // a2ui-* classes and @a2ui/react throws on re-registration. Only a window reload clears it.
+    if (/tag name collision/i.test(error.message)) {
+      return (
+        <div role="status" className="flex items-center gap-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          <span className="flex-1">A2UI was updated while this window was open. Reload the window to show this surface.</span>
+          <button
+            type="button"
+            className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground hover:bg-accent"
+            onClick={() => location.reload()}
+          >
+            Reload window
+          </button>
+        </div>
+      );
+    }
     return (
       <div role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
         Couldn't render this surface: {error.message}
