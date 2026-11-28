@@ -7,7 +7,8 @@
 //
 // Uses @a2ui/react with the web_core basic catalog (light-DOM Lit elements
 // themed through --a2ui-* CSS variables mapped onto bb's tokens), with Button
-// and Icon replaced by React implementations that look like bb controls.
+// and Icon replaced by React implementations that look like bb controls, plus
+// bb's Badge (see catalog.ts).
 import { Component, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import {
@@ -23,7 +24,8 @@ import { Catalog, MessageProcessor } from "@a2ui/web_core";
 import type { ActionPayload, SurfaceModel } from "@a2ui/web_core";
 import { setMarkdownRenderer } from "@a2ui/web_core/universal";
 import { renderMarkdown } from "@a2ui/markdown-it";
-import { basicCatalog, ButtonApi, IconApi } from "@a2ui/web_core/catalogs/basic/v1";
+import { basicCatalog, IconApi } from "@a2ui/web_core/catalogs/basic/v1";
+import { BadgeApi, BbButtonApi, isBadgeTone } from "./catalog";
 import { clsx } from "clsx";
 import type { rpcContract, Surface } from "./server";
 
@@ -253,7 +255,36 @@ const THEME_CSS = `
 .bb-a2ui .bb-a2ui-btn[data-variant="default"]:hover:not(:disabled) { background: var(--state-hover, var(--accent)); }
 .bb-a2ui .bb-a2ui-btn[data-variant="borderless"] { color: var(--muted-foreground); padding: 0 0.625rem; }
 .bb-a2ui .bb-a2ui-btn[data-variant="borderless"]:hover:not(:disabled) { background: var(--state-hover, var(--accent)); color: var(--foreground); }
+.bb-a2ui .bb-a2ui-btn[data-variant="danger"] { background: var(--destructive); color: var(--destructive-foreground); }
+.bb-a2ui .bb-a2ui-btn[data-variant="danger"]:hover:not(:disabled) { background: color-mix(in oklab, var(--destructive) 90%, transparent); }
+.bb-a2ui .bb-a2ui-btn[data-variant="danger"]:focus-visible { box-shadow: 0 0 0 1px var(--destructive); }
 .bb-a2ui a2ui-basic-row:has(> a2ui-react-button) { align-items: center; }
+
+/* Badge: bb's tag (plugin list "Experimental"): rounded border px-1.5 py-0.5
+   text-2xs/500 leading-none, 16px tall. Tones use bb's status tokens: neutral =
+   tag neutral, danger = destructive surface, warning = warning pill. */
+.bb-a2ui .bb-a2ui-badge {
+  display: inline-flex; flex-shrink: 0; align-items: center; align-self: center; width: fit-content; max-width: 100%;
+  padding: 0.125rem 0.375rem; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--surface-recessed); color: var(--muted-foreground);
+  font-size: var(--text-2xs, 0.625rem); line-height: 1; font-weight: 500; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+}
+.bb-a2ui .bb-a2ui-badge[data-tone="info"] {
+  border-color: color-mix(in oklab, var(--timeline-accent) 25%, transparent);
+  background: color-mix(in oklab, var(--timeline-accent) 8%, transparent); color: var(--timeline-accent);
+}
+.bb-a2ui .bb-a2ui-badge[data-tone="success"] {
+  border-color: color-mix(in oklab, var(--success) 30%, transparent);
+  background: color-mix(in oklab, var(--success) 8%, transparent); color: var(--success-foreground);
+}
+.bb-a2ui .bb-a2ui-badge[data-tone="warning"] {
+  border-color: color-mix(in oklab, var(--warning) 20%, transparent);
+  background: color-mix(in oklab, var(--warning) 5%, transparent); color: var(--warning-text);
+}
+.bb-a2ui .bb-a2ui-badge[data-tone="danger"] {
+  border-color: var(--surface-destructive-border); background: var(--surface-destructive); color: var(--destructive-text);
+}
 `;
 
 // Contains a render crash to one surface instead of the whole panel/message, and shows why.
@@ -359,7 +390,7 @@ const BbA2uiIcon = createComponentImplementation(IconApi, ({ props }) => {
 });
 
 // ── Button → bb button with pending/sent feedback ──────────────────────
-const BbA2uiButton = createComponentImplementation(ButtonApi, ({ props, buildChild, context }) => {
+const BbA2uiButton = createComponentImplementation(BbButtonApi, ({ props, buildChild, context }) => {
   const surface = useA2uiSurface();
   const key = `${surface?.id ?? ""}::${context.componentModel.id}`;
   const status = useActionStatus(key);
@@ -390,12 +421,26 @@ const BbA2uiButton = createComponentImplementation(ButtonApi, ({ props, buildChi
   );
 });
 
+// ── Badge → bb tag; unknown (e.g. mis-bound) tones fall back to neutral ──
+const BbA2uiBadge = createComponentImplementation(BadgeApi, ({ props }) => {
+  const tone = isBadgeTone(props.tone) ? props.tone : "neutral";
+  const text = props.text == null ? "" : String(props.text);
+  return (
+    <span data-tone={tone} className="bb-a2ui-badge" title={text}>
+      {text}
+    </span>
+  );
+});
+
 const bbCatalog = new Catalog<ReactCatalogComponent>(
   basicCatalog.id,
   "1.0",
-  Array.from(basicCatalog.components.values()).map((c) =>
-    c.name === "Icon" ? BbA2uiIcon : c.name === "Button" ? BbA2uiButton : c,
-  ) as ReactCatalogComponent[],
+  [
+    ...Array.from(basicCatalog.components.values()).map((c) =>
+      c.name === "Icon" ? BbA2uiIcon : c.name === "Button" ? BbA2uiButton : c,
+    ),
+    BbA2uiBadge,
+  ] as ReactCatalogComponent[],
   Array.from(basicCatalog.functions.values()) as any,
   { themeSchema: basicCatalog.themeSchema },
 );
