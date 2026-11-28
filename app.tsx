@@ -123,7 +123,8 @@ const THEME_CSS = `
 .bb-a2ui .a2ui-text h4, .bb-a2ui .a2ui-text h5, .bb-a2ui .a2ui-text h6 { color: var(--foreground); letter-spacing: normal; }
 .bb-a2ui .a2ui-text h1 { font-size: var(--text-lg, 1.125rem); line-height: 1.5rem; font-weight: 600; }
 .bb-a2ui .a2ui-text h2 { font-size: var(--text-base, 0.9375rem); line-height: 1.375rem; font-weight: 600; }
-.bb-a2ui .a2ui-text h3 { font-size: var(--text-sm, 0.8125rem); line-height: 1.25rem; font-weight: 600; }
+/* Card titles: agents use ### per SKILL.md, so h3 gets bb's h2 size for presence. */
+.bb-a2ui .a2ui-text h3 { font-size: var(--text-base, 0.9375rem); line-height: 1.375rem; font-weight: 600; }
 .bb-a2ui .a2ui-text h4 { font-size: var(--text-sm, 0.8125rem); line-height: 1.25rem; font-weight: 500; }
 .bb-a2ui .a2ui-text h5, .bb-a2ui .a2ui-text h6 { font-size: var(--text-xs, 0.75rem); line-height: 1rem; font-weight: 600; text-transform: uppercase; color: var(--muted-foreground); }
 .bb-a2ui .a2ui-text strong { font-weight: 600; }
