@@ -864,7 +864,8 @@ export default definePluginApp((app) => {
   app.slots.navPanel({
     id: "a2ui-surfaces",
     title: "A2UI Surfaces",
-    icon: "LayoutPanelTop",
+    // Not a host icon name, so bb falls back to the plugin's branding SVG (icons/a2ui.svg).
+    icon: "a2ui-branding",
     path: "a2ui-surfaces",
     component: SurfaceList,
   });

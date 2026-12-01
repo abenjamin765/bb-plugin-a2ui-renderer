@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-a2ui-renderer",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Agents in bb draw interactive cards in chat (approvals, forms, live status boards) using the A2UI protocol; button clicks come back to the agent.",
   "license": "MIT",
   "repository": {
@@ -16,10 +16,10 @@
     "check": "tsc --noEmit && node --test test.ts"
   },
   "bb": {
-    "name": "A2UI Renderer",
+    "name": "A2UI",
     "description": "Render A2UI (Agent-to-User Interface) surfaces natively inside BB. Agents compose declarative UI that renders as real React components — forms, lists, cards, buttons — with live data binding and action handling.",
     "branding": {
-      "icon": "LayoutPanelTop"
+      "icon": "./icons/a2ui.svg"
     },
     "server": "./server.ts",
     "app": "./app.tsx"
