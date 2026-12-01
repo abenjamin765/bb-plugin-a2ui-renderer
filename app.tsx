@@ -27,6 +27,7 @@ import { renderMarkdown } from "@a2ui/markdown-it";
 import { basicCatalog, IconApi } from "@a2ui/web_core/catalogs/basic/v1";
 import { BadgeApi, BbButtonApi, isBadgeTone } from "./catalog";
 import { clsx } from "clsx";
+import loadingMessages from "./loading-messages.json";
 import type { rpcContract, Surface } from "./server";
 
 // Wire up A2UI's markdown renderer
@@ -390,10 +391,29 @@ const BbA2uiIcon = createComponentImplementation(IconApi, ({ props }) => {
   );
 });
 
+// ── Loading: spinner with a rotating line from loading-messages.json ───
+const LOADING_MESSAGES: string[] = (loadingMessages as unknown[]).filter((m): m is string => typeof m === "string" && m.length > 0);
+function LoadingIndicator() {
+  const [i, setI] = useState(() => Math.floor(Math.random() * Math.max(1, LOADING_MESSAGES.length)));
+  useEffect(() => {
+    if (LOADING_MESSAGES.length < 2) return;
+    const t = setInterval(() => setI((n) => (n + 1) % LOADING_MESSAGES.length), 2200);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <div role="status" className="flex flex-col items-center gap-2 py-4 text-xs text-muted-foreground">
+      <span className="inline-block size-4 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
+      <span aria-live="polite">{LOADING_MESSAGES[i] ?? "Loading…"}</span>
+    </div>
+  );
+}
+
 // ── Button → bb button with pending/sent feedback ──────────────────────
+let lastClickedPath = "/";
 const BbA2uiButton = createComponentImplementation(BbButtonApi, ({ props, buildChild, context }) => {
   const surface = useA2uiSurface();
-  const key = `${surface?.id ?? ""}::${context.componentModel.id}`;
+  // List rows share one component id, so the row's data path tells them apart.
+  const key = `${surface?.id ?? ""}::${context.componentModel.id}::${context.dataContext.path}`;
   const status = useActionStatus(key);
   const variant = props.variant ?? "default";
   const disabled = props.isValid === false || status === "pending";
@@ -404,6 +424,7 @@ const BbA2uiButton = createComponentImplementation(BbButtonApi, ({ props, buildC
       disabled={disabled}
       onClick={() => {
         if (disabled || (surface && surfaceBusy(surface.id))) return;
+        lastClickedPath = context.dataContext.path; // read synchronously by handleAction
         props.action?.();
       }}
       style={{ ["--_a2ui-text-color" as string]: "currentColor", ["--_a2ui-text-margin" as string]: "0" }}
@@ -529,7 +550,7 @@ function SurfaceRendererInner({
   useEffect(() => {
     if (!record) return;
     const handleAction = async (action: ActionPayload) => {
-      const key = `${action.surfaceId}::${action.sourceComponentId}`;
+      const key = `${action.surfaceId}::${action.sourceComponentId}::${lastClickedPath}`;
       if (surfaceBusy(action.surfaceId)) return;
       setActionStatus(key, "pending");
       setFeedback({ tone: "muted", text: `Sending “${action.name}”…` });
@@ -601,12 +622,7 @@ function SurfaceRendererInner({
 
   let body: ReactNode;
   if (loading && !record) {
-    body = (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span className="inline-block size-3 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
-        Loading…
-      </div>
-    );
+    body = <LoadingIndicator />;
   } else if (loadError || renderError) {
     body = (
       <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
@@ -774,10 +790,7 @@ function SurfaceList() {
 
         {summaryList === null ? (
           error ? null : (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <span className="inline-block size-3 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
-              Loading…
-            </div>
+            <LoadingIndicator />
           )
         ) : summaryList.length === 0 ? (
           <EmptyState>No surfaces yet. Agents create them with the a2ui_render tool.</EmptyState>
