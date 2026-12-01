@@ -287,6 +287,31 @@ const THEME_CSS = `
 .bb-a2ui .bb-a2ui-badge[data-tone="danger"] {
   border-color: var(--surface-destructive-border); background: var(--surface-destructive); color: var(--destructive-text);
 }
+/* Shimmer text, ported from shadcn's \`shimmer\` utility (shadcn/tailwind.css). */
+@keyframes bb-a2ui-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.bb-a2ui-shimmer {
+  --_spread: calc(3ch + 40px);
+  --_base: currentColor;
+  --_highlight: oklch(from currentColor l c h / calc(alpha * 0.2));
+  background-image: linear-gradient(110deg,
+    var(--_base) calc(50% - var(--_spread)),
+    color-mix(in oklch, var(--_highlight), var(--_base) 50%) calc(50% - var(--_spread) * 0.5),
+    var(--_highlight) 50%,
+    color-mix(in oklch, var(--_highlight), var(--_base) 50%) calc(50% + var(--_spread) * 0.5),
+    var(--_base) calc(50% + var(--_spread)));
+  background-repeat: no-repeat;
+  background-size: calc(200% + var(--_spread) * 2) 100%;
+  background-position: 0 0;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: bb-a2ui-shimmer 2s linear infinite;
+}
+.dark .bb-a2ui-shimmer { --_highlight: oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4)); }
+[dir="rtl"] .bb-a2ui-shimmer { animation-direction: reverse; }
+@media (prefers-reduced-motion: reduce) {
+  .bb-a2ui-shimmer { animation: none; background-image: none; -webkit-text-fill-color: currentColor; }
+}
 `;
 
 // Contains a render crash to one surface instead of the whole panel/message, and shows why.
@@ -403,7 +428,7 @@ function LoadingIndicator() {
   return (
     <div role="status" className="flex flex-col items-center gap-2 py-4 text-xs text-muted-foreground">
       <span className="inline-block size-4 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
-      <span aria-live="polite">{LOADING_MESSAGES[i] ?? "Loading…"}</span>
+      <span aria-live="polite" className="bb-a2ui-shimmer">{LOADING_MESSAGES[i] ?? "Loading…"}</span>
     </div>
   );
 }
