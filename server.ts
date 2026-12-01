@@ -6,6 +6,7 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { applyDataModelUpdates } from "./data-model";
+import { boardSurfaceId, buildTeamBoard, STOP_ACTION, TEAM_BOARD_PREFIX } from "./team-board";
 import { MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { BADGE_TONES, bbValidationCatalog } from "./catalog";
@@ -401,6 +402,55 @@ export default async function plugin(bb: BbPluginApi) {
     return result.changes > 0;
   }
 
+  // ── Team board: a live card of a coordinator's child threads ─────────
+  async function renderTeamBoard(coordinatorId: string, title?: string): Promise<Surface> {
+    const id = boardSurfaceId(coordinatorId);
+    const name = title ?? (await readSurface(id))?.name ?? "Team board";
+    const children = (await bb.sdk.threads.list({ parentThreadId: coordinatorId, archived: false, limit: 50 })).map((t) => ({
+      id: t.id,
+      title: t.title,
+      titleFallback: t.titleFallback,
+      status: t.status,
+      updatedAt: t.updatedAt,
+      needsInput: t.hasPendingInteraction,
+    }));
+    return upsertSurface({
+      id,
+      name,
+      messages: buildTeamBoard(coordinatorId, children, { title: name }),
+      source: "agent",
+      threadId: coordinatorId,
+    });
+  }
+
+  // Refresh a board when one of its coordinator's children changes (debounced per board).
+  const boardTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  function scheduleBoardRefresh(parentId: string | null | undefined) {
+    if (!parentId || !db.prepare("SELECT 1 FROM surfaces WHERE id = ?").get(boardSurfaceId(parentId))) return;
+    clearTimeout(boardTimers.get(parentId));
+    boardTimers.set(
+      parentId,
+      setTimeout(() => {
+        boardTimers.delete(parentId);
+        renderTeamBoard(parentId).catch((e) => bb.log.warn(`team board refresh failed: ${e}`));
+      }, 400),
+    );
+  }
+  for (const event of ["thread.created", "thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.deleted", "interaction.pending"] as const) {
+    bb.events.on(event, ({ thread }: any) => scheduleBoardRefresh(thread?.parentThreadId));
+  }
+  bb.onDispose(() => boardTimers.forEach((t) => clearTimeout(t)));
+
+  /** Stop button on a team board: handled here, only for the board owner's own children. */
+  async function handleBoardAction(surface: Surface, name: string, context?: Record<string, unknown>) {
+    if (name !== STOP_ACTION || !surface.id.startsWith(TEAM_BOARD_PREFIX) || !surface.threadId) return null;
+    const target = String(context?.threadId ?? "");
+    const owned = await bb.sdk.threads.list({ parentThreadId: surface.threadId, threadIds: [target] });
+    if (!owned.length) return { delivered: false, threadId: null, error: "That thread is not on this board." };
+    await bb.sdk.threads.stop({ threadId: target });
+    return { delivered: true, threadId: target };
+  }
+
   async function deliverAction(input: {
     surfaceId: string;
     name: string;
@@ -414,6 +464,8 @@ export default async function plugin(bb: BbPluginApi) {
     if (surface.threadId && input.threadId && surface.threadId !== input.threadId) {
       return { delivered: false, threadId: null, error: "This surface belongs to another thread; its actions can only be sent from there." };
     }
+    const board = await handleBoardAction(surface, input.name, input.context);
+    if (board) return board;
     const threadId = surface.threadId || input.threadId || null;
     if (!threadId) {
       return { delivered: false, threadId: null, error: "This surface has no originating thread to send the action to." };
@@ -466,6 +518,22 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   // ── Agent Tool ───────────────────────────────────────────────────────
+  bb.agents.registerTool({
+    name: "a2ui_team_board",
+    description:
+      "Show a live board of this thread's child threads (the agents you spawned) inline in chat: " +
+      "each row has the thread title (links to it), a status badge (running / needs you / failed / idle) and a Stop button. " +
+      "The board updates itself whenever a child starts, finishes, fails or waits for the user; call this once.",
+    parameters: {
+      type: "object" as const,
+      properties: { title: { type: "string" as const, description: "Board title, e.g. 'Checkout redesign team'" } },
+    },
+    async execute(params: any, ctx) {
+      const surface = await renderTeamBoard(ctx.threadId, typeof params?.title === "string" ? params.title.slice(0, 80) : undefined);
+      return `Team board is live. Include this directive on its own line in your reply so it renders inline:\n\n${makeDirective(surface.id)}`;
+    },
+  });
+
   bb.agents.registerTool({
     name: "a2ui_check",
     description:
@@ -568,6 +636,7 @@ export default async function plugin(bb: BbPluginApi) {
       { name: "list", summary: "List all surfaces", usage: "bb a2ui list" },
       { name: "get", summary: "Get a surface by ID", usage: "bb a2ui get <id>" },
       { name: "delete", summary: "Delete a surface", usage: "bb a2ui delete <id>" },
+      { name: "board", summary: "Show a live board of this thread's child threads", usage: "bb a2ui board [title]" },
       { name: "send", summary: "Send A2UI messages from a JSON file", usage: "bb a2ui send <messages.json> [--name <name>]" },
     ],
     async run(argv, ctx) {
@@ -616,6 +685,11 @@ export default async function plugin(bb: BbPluginApi) {
           return ok
             ? { exitCode: 0, stdout: `Deleted ${id}` }
             : { exitCode: 1, stderr: `Surface ${id} not found.` };
+        }
+        case "board": {
+          if (!ctx?.threadId) return { exitCode: 1, stderr: "Run this from inside a bb thread; the board shows that thread's children." };
+          const surface = await renderTeamBoard(ctx.threadId, args.join(" ").trim().slice(0, 80) || undefined);
+          return { exitCode: 0, stdout: `Team board is live. Render inline with:\n${makeDirective(surface.id)}` };
         }
         case "send": {
           const nameIdx = args.indexOf("--name");

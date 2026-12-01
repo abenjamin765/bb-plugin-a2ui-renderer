@@ -16,6 +16,7 @@ The plugin adds:
 - **`a2ui_render`** and **`a2ui_check`** agent tools (render, or validate without rendering), plus the `a2ui-render` skill that teaches agents the protocol, including input checks and formatting functions.
 - **Inline surfaces** in chat via the `::a2ui-inline{surface="<id>"}` directive (the tool result tells the agent to include it).
 - **A2UI Surfaces** panel in the sidebar: every stored surface, click to preview.
+- **Live team board** — `a2ui_team_board` (or `bb a2ui board`) shows a coordinator's child threads with status badges, links and Stop buttons, and keeps itself current as they start, finish, fail or wait on you.
 - **`bb a2ui`** CLI to send, list, inspect and delete surfaces.
 
 ## How agents use it

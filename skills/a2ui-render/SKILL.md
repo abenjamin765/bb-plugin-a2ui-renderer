@@ -133,6 +133,15 @@ CLI equivalent for hand-testing: `bb a2ui send examples/plan-approval.json --nam
 - To remove a surface, call `a2ui_render` with only
   `[{"version":"1.0","deleteSurface":{"surfaceId":"<id>"}}]`.
 
+## Team board (coordinators)
+
+If you spawn child threads, call `a2ui_team_board(title?)` once (or run
+`bb a2ui board "<title>"` from your thread) and include the directive it
+returns. The board lists your children with a status badge (running / needs
+you / failed / idle), links to each thread, and a Stop button for running ones.
+It updates itself as children start, finish, fail or wait for the user — don't
+re-render it or post status updates by hand.
+
 ## Validation and formatting functions
 
 Bind a computed value with `{"call": "<fn>", "args": {...}}`:
