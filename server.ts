@@ -448,7 +448,7 @@ export default async function plugin(bb: BbPluginApi) {
       type: "boolean",
       label: "Reply card when an agent is waiting on you",
       description: "When an agent ends its turn asking you to review, approve or answer, show quick-reply buttons and a text box in place of the message box.",
-      default: true,
+      default: false, // off until the card can show what's being asked and the artifact
     },
   });
   const replyAborts = new Map<string, AbortController>();

@@ -16,7 +16,7 @@ The plugin adds:
 - **`a2ui_render`** and **`a2ui_check`** agent tools (render, or validate without rendering), plus the `a2ui-render` skill that teaches agents the protocol, including input checks and formatting functions.
 - **Inline surfaces** in chat via the `::a2ui-inline{surface="<id>"}` directive (the tool result tells the agent to include it).
 - **A2UI Surfaces** panel in the sidebar: every stored surface, click to preview.
-- **Reply card** — when an agent ends its turn waiting on you ("please review…", "should I proceed?", any question), Approve / Request changes buttons and a reply box replace the message box; your answer is sent as your next message. Works with any agent; turn it off in the plugin's settings.
+- **Reply card (experimental, off by default)** — quick-reply buttons when an agent ends its turn waiting on you. Enable in the plugin settings.
 - **`a2ui_ask`** — agents can build a review/question card from a title, markdown body, option buttons and a reply box, without writing A2UI.
 - **Live team board** — `a2ui_team_board` (or `bb a2ui board`) shows a coordinator's child threads with status badges, links and Stop buttons, and keeps itself current as they start, finish, fail or wait on you.
 - **`bb a2ui`** CLI to send, list, inspect and delete surfaces.

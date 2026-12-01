@@ -10,10 +10,6 @@ Agents use the `a2ui_render` tool and an included skill that teaches them the op
 
 Cards are drawn with bb's own type, controls and colors, in light and dark themes. Malformed cards are rejected with an error the agent can fix, and what you type into a card survives a reload.
 
-## Answer agents in one click
-
-When an agent finishes a turn waiting on you — asking you to review a draft, approve a plan, or answer a question — quick-reply buttons and a reply box take the place of the message box. Your click or text goes back as your next message, so the agent carries on. It works with any agent and model, and you can switch it off in the plugin's settings.
-
 ## Live team board
 
 When an agent coordinates other agents, one call puts a board in the chat that lists every child thread with a status badge — running, needs you, failed or idle — a link to open it, and a Stop button for the ones still running. The board updates itself as the children start, finish, fail or wait for your answer.
