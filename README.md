@@ -1,164 +1,91 @@
-# A2UI Renderer — BB Plugin
+# A2UI Renderer for bb
 
-Render **A2UI (Agent-to-User Interface)** surfaces natively inside BB.
+Lets agents in [bb](https://getbb.app) show interactive UI in chat — approval
+cards, intake forms, live status boards, triage checklists — using the
+[A2UI](https://a2ui.org/) protocol. When the user clicks a button, the agent
+that drew the surface receives the click and the form values as a message.
 
-A2UI lets AI agents compose declarative UI as structured JSON messages
-that render as real React components with live data binding — forms, lists,
-cards, buttons, dashboards — not static HTML or text.
+## Install
 
-## What's included
-
-| Layer | File | Purpose |
-|-------|------|---------|
-| Backend | `server.ts` | SQLite storage, RPC, agent tool (`a2ui_render`), CLI (`bb a2ui`) |
-| Frontend | `app.tsx` | Nav panel for listing/viewing surfaces, renders with `@a2ui/react` |
-| Skill | `skills/a2ui-render/SKILL.md` | Tells agents how to compose and render A2UI surfaces |
-
-## Quick start
-
-### From the CLI
-
-```bash
-# Create a test surface
-cat > surface.json << 'EOF'
-[
-  {
-    "version": "1.0",
-    "createSurface": {
-      "surfaceId": "test",
-      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
-    }
-  },
-  {
-    "version": "1.0",
-    "updateComponents": {
-      "surfaceId": "test",
-      "components": [
-        { "id": "root", "component": "Card", "child": "col" },
-        { "id": "col", "component": "Column", "children": ["title", "body"] },
-        { "id": "title", "component": "Text", "text": {"@path": "/title"} },
-        { "id": "body", "component": "Text", "text": {"@path": "/body"} }
-      ]
-    }
-  },
-  {
-    "version": "1.0",
-    "updateDataModel": {
-      "surfaceId": "test",
-      "path": "/",
-      "value": { "title": "Hello A2UI", "body": "Rendered inside BB" }
-    }
-  }
-]
-EOF
-
-bb a2ui send surface.json --name "My First Surface"
+```sh
+bb plugin install git:github.com/abenjamin765/bb-plugin-a2ui-renderer
 ```
 
-### From an agent
+The plugin adds:
 
-Agents call the `a2ui_render` tool with an A2UI messages array:
+- **`a2ui_render`** agent tool, plus the `a2ui-render` skill that teaches agents the protocol.
+- **Inline surfaces** in chat via the `::a2ui-inline{surface="<id>"}` directive (the tool result tells the agent to include it).
+- **A2UI Surfaces** panel in the sidebar: every stored surface, click to preview.
+- **`bb a2ui`** CLI to send, list, inspect and delete surfaces.
 
-```json
-{
-  "name": "Weather Dashboard",
-  "messages": [
-    {
-      "version": "1.0",
-      "createSurface": {
-        "surfaceId": "weather",
-        "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
-      }
-    },
-    {
-      "version": "1.0",
-      "updateComponents": {
-        "surfaceId": "weather",
-        "components": [
-          { "id": "root", "component": "Card", "child": "content" },
-          { "id": "content", "component": "Column", "children": ["city", "temp"] },
-          { "id": "city", "component": "Text", "text": {"@path": "/city"} },
-          { "id": "temp", "component": "Text", "text": {"@path": "/temperature"} }
-        ]
-      }
-    },
-    {
-      "version": "1.0",
-      "updateDataModel": {
-        "surfaceId": "weather",
-        "path": "/",
-        "value": { "city": "London", "temperature": "18°C" }
-      }
-    }
-  ]
-}
+## How agents use it
+
+An agent calls `a2ui_render` with an array of A2UI v1.0 messages:
+`createSurface`, `updateComponents` (the component tree) and `updateDataModel`
+(the data the components bind to with `{"@path": "/field"}`). Calling it again
+with the same `surfaceId` updates the surface in place, which is how a
+coordinator keeps one live status board instead of posting new messages.
+
+Payloads are validated; errors go back to the agent as text so it can fix and
+retry. See [skills/a2ui-render/SKILL.md](skills/a2ui-render/SKILL.md) for the
+full agent guide and [examples/](examples/) for ready-made surfaces.
+
+### Actions
+
+When the user presses a Button, the agent's thread receives:
+
+```
+[a2ui_action]
+{"type":"a2ui_action","surfaceId":"plan-approval","action":"plan_approve","context":{...},"dataModel":{...}}
 ```
 
-The surface appears in the **A2UI Surfaces** panel in BB's sidebar.
+`context` is the Button's `action.event.context` (paths resolve per row inside
+a List); `dataModel` holds everything the user typed or toggled. With
+`awaitAction: true`, the surface replaces the composer and the tool call
+blocks until the user acts or dismisses it — useful for approval gates.
 
-## Managing surfaces
+User edits persist across reloads.
 
-```bash
-bb a2ui list              # List all surfaces
-bb a2ui get hello-world   # Get a surface by ID
-bb a2ui delete hello-world  # Delete a surface
+## Components
+
+Basic Catalog v1.0: `Text`, `Image`, `Icon`, `Video`, `AudioPlayer`, `Row`,
+`Column`, `List`, `Card`, `Tabs`, `Modal`, `Divider`, `Button`, `TextField`,
+`CheckBox`, `ChoicePicker`, `Slider`, `DateTimeInput`.
+
+bb additions, accepted under the basic `catalogId`:
+
+- `Badge` — status pill: `{"component":"Badge","text":"running","tone":"info"}`; tones `neutral | info | success | warning | danger`, both fields bindable.
+- `Button` variant `danger` for destructive actions.
+
+Other A2UI renderers don't know these two; avoid them in surfaces meant to run
+outside bb. Everything renders with bb's own type, controls and colors, in
+light and dark themes.
+
+## CLI
+
+```sh
+bb a2ui send surface.json --name "My surface"   # or pipe JSON on stdin
+bb a2ui list
+bb a2ui get <surfaceId>
+bb a2ui delete <surfaceId>
 ```
 
-## How A2UI works
+## Known limitation
 
-A2UI separates **presentation** (component tree) from **data** (data model):
+Browsers can't unregister custom elements, so after the plugin is updated an
+already-open bb window shows "Reload the window to show this surface" until
+it is reloaded.
 
-1. **createSurface** — declares a rendering surface with a catalog
-2. **updateComponents** — defines the UI tree (buttons, text, forms, etc.)
-3. **updateDataModel** — supplies the data that components bind to via `@path`
+## Development
 
-Components use `{"@path": "/fieldName"}` to bind to data model fields, so the
-UI updates when data changes without rebuilding the component tree.
+```sh
+npm install
+npx tsc --noEmit
+bb plugin build
+bb plugin install path:$(pwd)
+bb plugin reload a2ui-renderer
+```
 
-## Components (Basic Catalog v1.0)
+## License
 
-### Layout
-- **Column** — vertical stack
-- **Row** — horizontal stack
-- **Card** — bordered container
-
-### Content
-- **Text** — plain text or Markdown
-- **Image** — with variants (icon, avatar, header, etc.)
-- **Icon** — 50+ built-in icons
-- **Divider** — horizontal rule
-
-### Interactive
-- **Button** — primary, secondary, text variants with action events
-- **TextField** — text, number, email, password, multiline
-- **Switch** — boolean toggle
-- **Slider** — numeric range
-- **Chip** — selectable tag
-- **CheckBox** — boolean checkbox
-- **RadioButtonGroup** — single selection from options
-
-### Data display
-- **List** — with template-based rendering
-- **ProgressBar** — progress indicator
-- **Spinner** — loading indicator
-- **Badge** — status label
-
-## Protocol versions
-
-This plugin targets A2UI protocol **v1.0** with the Basic Catalog. The
-`@a2ui/react` package also supports v0.8, v0.9, and v0.9.1 messages.
-
-## Dependencies
-
-| Package | Purpose |
-|---------|---------|
-| `@a2ui/react` | React renderer for A2UI surfaces |
-| `@a2ui/web_core` | MessageProcessor, Basic Catalog, data binding |
-| `@a2ui/markdown-it` | Markdown rendering in Text components |
-
-## Links
-
-- [A2UI documentation](https://a2ui.org/)
-- [A2UI GitHub](https://github.com/a2ui-project/a2ui)
-- [A2UI spec v1.0](https://a2ui.org/specification/v1.0-a2ui/)
-- [A2UI Playground](https://go.copilotkit.ai/a2ui-playground)
+MIT

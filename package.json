@@ -1,10 +1,19 @@
 {
   "name": "bb-plugin-a2ui-renderer",
   "version": "0.1.0",
+  "description": "Agents in bb draw interactive cards in chat (approvals, forms, live status boards) using the A2UI protocol; button clicks come back to the agent.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abenjamin765/bb-plugin-a2ui-renderer.git"
+  },
   "type": "module",
   "engines": {
     "bb": ">=0.50",
     "bbPluginSdk": ">=0.6.157"
+  },
+  "scripts": {
+    "check": "tsc --noEmit && node --test test.ts"
   },
   "bb": {
     "name": "A2UI Renderer",
@@ -19,18 +28,14 @@
     "@a2ui/react": "0.16.1",
     "@a2ui/web_core": "0.16.1",
     "@a2ui/markdown-it": "0.2.4",
-    "markdown-it": "^14.2.0",
     "zod": "^3.25.76",
     "clsx": "^2.1.1"
   },
   "devDependencies": {
     "@get-bb/plugin-sdk": "0.6.157",
-    "@types/better-sqlite3": "^7.6.12",
-    "@types/markdown-it": "^14.1.2",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "better-sqlite3": "^12.0.0",
     "typescript": "^5.7.0"
   }
 }

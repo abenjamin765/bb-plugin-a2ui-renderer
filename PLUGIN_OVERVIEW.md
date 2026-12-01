@@ -1,51 +1,26 @@
-# A2UI Renderer — BB Plugin
+## What you get
 
-Render **A2UI (Agent-to-User Interface)** surfaces natively inside BB.
+Agents can stop asking you to type answers in prose. Instead they draw a small interactive card in the chat: pick option A, B or C and add a note; fill a task brief with chips, sliders and checkboxes; tick off a PR review checklist; or watch a team status board that the coordinator updates in place as its agents report in.
 
-## What it does
+When you press a button, the agent that drew the card gets a message with the action you chose and every value you entered, as structured data it can act on directly. An agent can also wait on a card: the card takes the place of the message box, and the agent resumes only when you answer or dismiss it, which makes approval gates real.
 
-A2UI lets AI agents compose **declarative UI** as structured JSON messages
-instead of HTML or plain text. This plugin:
+## How it works
 
-1. **Stores A2UI surfaces** sent by agents, the CLI, or API calls
-2. **Renders them as native React components** using `@a2ui/react` in BB's UI
-3. **Provides an agent tool** (`a2ui_render`) for agents to create surfaces
-4. **Exposes a CLI** (`bb a2ui send`) for quick testing
+Agents use the `a2ui_render` tool and an included skill that teaches them the open A2UI protocol. A card is a tree of standard components — text, buttons, text fields, checkboxes, choice chips, sliders, lists, tabs — plus a status badge and a destructive button style added for bb. Sending the same card ID again updates the card instead of posting a new one.
 
-## Components supported
+Cards are drawn with bb's own type, controls and colors, in light and dark themes. Malformed cards are rejected with an error the agent can fix, and what you type into a card survives a reload.
 
-The Basic Catalog v1.0 components render natively:
-- **Layout**: Card, Column, Row
-- **Content**: Text (with Markdown), Image, Icon, Divider
-- **Interactive**: Button, TextField, Switch, Slider, Chip, CheckBox, RadioButtonGroup
-- **Data**: List (with templates), ProgressBar, Spinner, Badge
+## Also included
 
-## Agent tool
+- An **A2UI Surfaces** panel in the sidebar that lists every card agents have drawn, with a live preview of each.
+- A `bb a2ui` command to send, list, inspect and delete cards from a script or terminal.
+- Seven example cards in the source repository: plan approval, task intake, team status, PR triage, test-failure triage, release checklist and quick poll.
 
-```
-a2ui_render(
-  name: "Dashboard",        // optional
-  messages: [...]            // A2UI messages array
-)
-```
+## Requirements
 
-## CLI
+None beyond bb. Cards render locally; no external service or account is involved.
 
-```bash
-bb a2ui list                    # List all surfaces
-bb a2ui get <id>                # Get surface details
-bb a2ui delete <id>             # Delete a surface
-bb a2ui send messages.json      # Send a surface from JSON
-```
+## Learn more
 
-## Architecture
-
-- **Backend** (`server.ts`): SQLite storage, RPC, agent tool, CLI
-- **Frontend** (`app.tsx`): A2UI Renderer nav panel + inline message directive
-- **Dependencies**: `@a2ui/react`, `@a2ui/web_core`, `@a2ui/markdown-it`
-
-## Links
-
-- [A2UI docs](https://a2ui.org/)
-- [A2UI GitHub](https://github.com/a2ui-project/a2ui)
-- [A2UI spec v1.0](https://a2ui.org/specification/v1.0-a2ui/)
+- [A2UI protocol](https://a2ui.org/)
+- [Source and examples](https://github.com/abenjamin765/bb-plugin-a2ui-renderer)

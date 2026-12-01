@@ -31,11 +31,11 @@ Every surface needs all three message types, each with `"version": "1.0"`:
 [
   { "version": "1.0",
     "createSurface": {
-      "surfaceId": "my-surface",
+      "surfaceId": "auth-plan-review",
       "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json" } },
   { "version": "1.0",
     "updateComponents": {
-      "surfaceId": "my-surface",
+      "surfaceId": "auth-plan-review",
       "components": [
         { "id": "root", "component": "Card", "child": "col" },
         { "id": "col", "component": "Column", "children": ["title", "okBtn"] },
@@ -46,7 +46,7 @@ Every surface needs all three message types, each with `"version": "1.0"`:
       ] } },
   { "version": "1.0",
     "updateDataModel": {
-      "surfaceId": "my-surface", "path": "/", "value": { "title": "Hello" } } }
+      "surfaceId": "auth-plan-review", "path": "/", "value": { "title": "Hello" } } }
 ]
 ```
 
@@ -90,6 +90,9 @@ map to bb's icons).
 4. **Bind, don't bake.** Anything that can change goes in the data model via
    `@path`. To update live, call `a2ui_render` again with the **same
    `surfaceId`** and a new `updateDataModel` — the surface re-renders in place.
+   Sending only an `updateDataModel` keeps what the user has typed elsewhere.
+   Surface ids are global across threads and owned by the thread that first
+   used them, so make them specific (`checkout-team-board`, not `status`).
 5. **Descriptive action names.** `plan_approve`, `test_mark_flaky` — never
    `click`/`submit`. Put stable identifiers (`planId`, `pr`, `run`) in
    `action.event.context`, not user-typed values (those ride in the data model).

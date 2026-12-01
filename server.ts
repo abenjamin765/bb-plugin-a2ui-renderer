@@ -5,6 +5,7 @@
 // in chat via message directives and in a nav panel for management.
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { applyDataModelUpdates } from "./data-model";
 import { MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { BADGE_TONES, bbValidationCatalog } from "./catalog";
@@ -96,7 +97,7 @@ function normalizeBindings(value: unknown): unknown {
 export function validateMessages(
   raw: unknown,
   stored?: (surfaceId: string) => any[] | null,
-): { surfaceId: string; messages: any[]; partial: boolean } | { error: string } {
+): { surfaceId: string; messages: any[]; partial: boolean; updates: any[] } | { error: string } {
   let messages: unknown = raw;
   if (typeof messages === "string") {
     try {
@@ -114,6 +115,9 @@ export function validateMessages(
       : m,
   ) as any[];
   let surfaceId = list.map((m) => m?.createSurface?.surfaceId).find((id) => typeof id === "string" && id);
+  if (surfaceId && !SURFACE_ID_RE.test(surfaceId)) {
+    return { error: `surfaceId "${String(surfaceId).slice(0, 80)}" is invalid: use 1–64 letters, digits, ".", "_" or "-".` };
+  }
   let prior: any[] = [];
   if (!surfaceId) {
     const target = list
@@ -158,17 +162,25 @@ export function validateMessages(
       ].join("\n"),
     };
   }
-  return { surfaceId, messages: compactMessages([...prior, ...list]), partial: prior.length > 0 };
+  const merged = compactMessages([...prior, ...list]);
+  if (JSON.stringify(merged).length > MAX_MESSAGES_JSON) {
+    return { error: `Surface "${surfaceId}" is over ${MAX_MESSAGES_JSON / 1024} KB. Keep surfaces compact; put long content in a file and link to it.` };
+  }
+  return { surfaceId, messages: merged, partial: prior.length > 0, updates: list };
 }
+
+const SURFACE_ID_RE = /^[\w.-]{1,64}$/;
+const MAX_MESSAGES_JSON = 512 * 1024;
+
 
 /** Drop data-model updates that a later whole-model (`path: "/"`) update overwrites. */
 function compactMessages(messages: any[]): any[] {
   const isRootSet = (m: any) =>
     m?.updateDataModel && (m.updateDataModel.path === undefined || m.updateDataModel.path === "/") &&
     m.updateDataModel.value !== undefined;
-  let last = -1;
-  messages.forEach((m, i) => { if (isRootSet(m)) last = i; });
-  return messages.filter((m, i) => !(i < last && m?.updateDataModel));
+  const lastBySurface = new Map<string, number>();
+  messages.forEach((m, i) => { if (isRootSet(m)) lastBySurface.set(m.updateDataModel.surfaceId, i); });
+  return messages.filter((m, i) => !(m?.updateDataModel && i < (lastBySurface.get(m.updateDataModel.surfaceId) ?? -1)));
 }
 
 /** Keep JSON sent into a thread bounded. */
@@ -309,19 +321,40 @@ export default async function plugin(bb: BbPluginApi) {
    * kept when the new render doesn't name one.
    */
   async function upsertSurface(
-    surface: Pick<Surface, "id" | "name" | "messages" | "source"> & { threadId?: string | null },
+    surface: Pick<Surface, "id" | "name" | "messages" | "source"> & {
+      threadId?: string | null;
+      /** Messages of a partial update; user edits survive with these applied on top. */
+      partialUpdates?: any[];
+    },
   ): Promise<Surface> {
     const now = new Date().toISOString();
+    const existing = db.prepare("SELECT thread_id, data_model FROM surfaces WHERE id = ?").get(surface.id) as any;
+    // Surface ids are global; never let another thread take over a surface (and its clicks).
+    if (existing?.thread_id && surface.threadId && existing.thread_id !== surface.threadId) {
+      throw new Error(
+        `Surface id "${surface.id}" is already used by another thread. Pick a more specific surfaceId (e.g. "${surface.id}-${surface.threadId.slice(-6)}").`,
+      );
+    }
+    const saved = parseJson(existing?.data_model, undefined);
+    const dataModel =
+      surface.partialUpdates && saved !== undefined
+        ? JSON.stringify(
+            applyDataModelUpdates(
+              saved,
+              surface.partialUpdates.map((m) => m?.updateDataModel).filter((u) => u && u.surfaceId === surface.id),
+            ),
+          )
+        : null;
     db.prepare(
       `INSERT INTO surfaces (id, name, messages, created_at, updated_at, source, thread_id, data_model)
-       VALUES (@id, @name, @messages, @now, @now, @source, @threadId, NULL)
+       VALUES (@id, @name, @messages, @now, @now, @source, @threadId, @dataModel)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          messages = excluded.messages,
          updated_at = excluded.updated_at,
          source = excluded.source,
          thread_id = COALESCE(excluded.thread_id, surfaces.thread_id),
-         data_model = NULL`,
+         data_model = excluded.data_model`,
     ).run({
       id: surface.id,
       name: surface.name,
@@ -329,6 +362,7 @@ export default async function plugin(bb: BbPluginApi) {
       now,
       source: surface.source || null,
       threadId: surface.threadId || null,
+      dataModel,
     });
     bb.realtime.publish(SURFACE_UPDATED, { id: surface.id });
     return (await readSurface(surface.id))!;
@@ -363,6 +397,9 @@ export default async function plugin(bb: BbPluginApi) {
   }): Promise<{ delivered: boolean; threadId: string | null; error?: string }> {
     const surface = await readSurface(input.surfaceId);
     if (!surface) return { delivered: false, threadId: null, error: `Surface "${input.surfaceId}" not found.` };
+    if (surface.threadId && input.threadId && surface.threadId !== input.threadId) {
+      return { delivered: false, threadId: null, error: "This surface belongs to another thread; its actions can only be sent from there." };
+    }
     const threadId = surface.threadId || input.threadId || null;
     if (!threadId) {
       return { delivered: false, threadId: null, error: "This surface has no originating thread to send the action to." };
@@ -435,13 +472,19 @@ export default async function plugin(bb: BbPluginApi) {
       if ("error" in checked) {
         return { content: [{ type: "text" as const, text: checked.error }], isError: true };
       }
-      const surface = await upsertSurface({
-        id: checked.surfaceId,
-        name: surfaceName(params?.name, checked.surfaceId),
-        messages: checked.messages,
-        source: "agent",
-        threadId: ctx.threadId,
-      });
+      let surface: Surface;
+      try {
+        surface = await upsertSurface({
+          id: checked.surfaceId,
+          name: surfaceName(params?.name, checked.surfaceId),
+          messages: checked.messages,
+          source: "agent",
+          threadId: ctx.threadId,
+          partialUpdates: checked.partial ? checked.updates : undefined,
+        });
+      } catch (cause) {
+        return { content: [{ type: "text" as const, text: cause instanceof Error ? cause.message : String(cause) }], isError: true };
+      }
 
       if (params.awaitAction === true) {
         const result = await bb.ui.requestInput(
@@ -495,7 +538,7 @@ export default async function plugin(bb: BbPluginApi) {
       { name: "list", summary: "List all surfaces", usage: "bb a2ui list" },
       { name: "get", summary: "Get a surface by ID", usage: "bb a2ui get <id>" },
       { name: "delete", summary: "Delete a surface", usage: "bb a2ui delete <id>" },
-      { name: "send", summary: "Send A2UI messages from a JSON file or stdin", usage: "bb a2ui send <messages.json> [--name <name>]" },
+      { name: "send", summary: "Send A2UI messages from a JSON file", usage: "bb a2ui send <messages.json> [--name <name>]" },
     ],
     async run(argv, ctx) {
       const [command, ...args] = argv;
@@ -525,7 +568,7 @@ export default async function plugin(bb: BbPluginApi) {
           return {
             exitCode: 0,
             stdout: surfaces
-              .map((s) => `${s.id}  ${s.name}  (${s.messages.length} msgs, ${s.source})`)
+              .map((s) => `${s.id}  ${s.name}  (${s.messages.length} msgs, ${s.source ?? "unknown"})`)
               .join("\n"),
           };
         }
@@ -545,22 +588,18 @@ export default async function plugin(bb: BbPluginApi) {
             : { exitCode: 1, stderr: `Surface ${id} not found.` };
         }
         case "send": {
-          const jsonArg = args.find((a) => !a.startsWith("--"));
-          const nameArg = (() => {
-            const idx = args.indexOf("--name");
-            return idx >= 0 ? args[idx + 1] : undefined;
-          })();
+          const nameIdx = args.indexOf("--name");
+          const nameArg = nameIdx >= 0 ? args[nameIdx + 1] : undefined;
+          const jsonArg = args.find((a, i) => !a.startsWith("--") && (nameIdx < 0 || i !== nameIdx + 1));
+          if (!jsonArg) return { exitCode: 1, stderr: "Usage: bb a2ui send <messages.json> [--name <name>]" };
 
           let jsonStr: string;
-          if (jsonArg && jsonArg !== "--name") {
+          try {
             const { readFileSync } = await import("node:fs");
             const { resolve } = await import("node:path");
             jsonStr = readFileSync(resolve(ctx?.cwd ?? process.cwd(), jsonArg), "utf-8");
-          } else {
-            const { stdin } = await import("node:process");
-            const chunks: Buffer[] = [];
-            for await (const chunk of stdin) chunks.push(chunk);
-            jsonStr = Buffer.concat(chunks).toString("utf-8");
+          } catch (cause) {
+            return { exitCode: 1, stderr: `Can't read ${jsonArg}: ${cause instanceof Error ? cause.message : String(cause)}` };
           }
 
           let messages: any[];
@@ -576,13 +615,19 @@ export default async function plugin(bb: BbPluginApi) {
           const checked = validateMessages(messages, storedMessages);
           if ("error" in checked) return { exitCode: 1, stderr: checked.error };
 
-          const surface = await upsertSurface({
-            id: checked.surfaceId,
-            name: surfaceName(nameArg, checked.surfaceId),
-            messages: checked.messages,
-            source: "cli",
-            threadId: ctx?.threadId ?? null,
-          });
+          let surface: Surface;
+          try {
+            surface = await upsertSurface({
+              id: checked.surfaceId,
+              name: surfaceName(nameArg, checked.surfaceId),
+              messages: checked.messages,
+              source: "cli",
+              threadId: ctx?.threadId ?? null,
+              partialUpdates: checked.partial ? checked.updates : undefined,
+            });
+          } catch (cause) {
+            return { exitCode: 1, stderr: cause instanceof Error ? cause.message : String(cause) };
+          }
 
           const directive = makeDirective(surface.id);
           return {
@@ -596,8 +641,4 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  // ── Cleanup ──────────────────────────────────────────────────────────
-  bb.onDispose(() => {
-    bb.log.info("disposed");
-  });
 }

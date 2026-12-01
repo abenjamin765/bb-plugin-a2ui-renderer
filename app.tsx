@@ -528,7 +528,6 @@ function SurfaceRendererInner({
   // Build a processor per stored revision.
   useEffect(() => {
     if (!record) return;
-    let feedbackTimer: ReturnType<typeof setTimeout> | undefined;
     const handleAction = async (action: ActionPayload) => {
       const key = `${action.surfaceId}::${action.sourceComponentId}`;
       if (surfaceBusy(action.surfaceId)) return;
@@ -567,6 +566,7 @@ function SurfaceRendererInner({
     const processor = new MessageProcessor<ReactCatalogComponent>([bbCatalog], handleAction);
     const subs: Array<{ unsubscribe(): void }> = [];
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
+    let flushSave: (() => void) | undefined;
     try {
       processor.processMessages(record.messages as any);
       const main = processor.getSurface(record.id);
@@ -577,10 +577,12 @@ function SurfaceRendererInner({
         subs.push(
           main.dataModel.subscribe("/", () => {
             clearTimeout(saveTimer);
-            saveTimer = setTimeout(() => {
+            flushSave = () => {
+              flushSave = undefined;
               const value = JSON.parse(JSON.stringify(main.dataModel.get("/") ?? null));
               void rpc.call("save_data_model", { id: record.id, updatedAt: record.updatedAt, dataModel: value }).catch(() => {});
-            }, 400);
+            };
+            saveTimer = setTimeout(() => flushSave?.(), 400);
           }),
         );
       }
@@ -591,7 +593,7 @@ function SurfaceRendererInner({
     setSurfaces(Array.from(processor.model.surfacesMap.values()));
     return () => {
       clearTimeout(saveTimer);
-      clearTimeout(feedbackTimer);
+      flushSave?.(); // don't lose edits typed just before unmount
       for (const s of subs) s.unsubscribe();
       processor.dispose();
     };
