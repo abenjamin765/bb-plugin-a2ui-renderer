@@ -128,6 +128,24 @@ emit the directive again yourself.
 
 CLI equivalent for hand-testing: `bb a2ui send examples/plan-approval.json --name "Plan approval"`.
 
+- `a2ui_check(messages)` validates exactly like `a2ui_render` but stores and
+  shows nothing — use it while drafting a large surface.
+- To remove a surface, call `a2ui_render` with only
+  `[{"version":"1.0","deleteSurface":{"surfaceId":"<id>"}}]`.
+
+## Validation and formatting functions
+
+Bind a computed value with `{"call": "<fn>", "args": {...}}`:
+`formatString`, `formatNumber`, `formatCurrency` (`value`, `currency`),
+`formatDate`, `pluralize`, and logic `and` / `or` / `not`.
+
+Input checks: add `"checks": [{"condition": {"call": "email", "args": {"value": {"@path": "/email"}}}, "message": "Enter a valid email"}]`
+to a TextField (shows the message) **and to the submit Button** (disables it
+while any condition fails). Check functions: `required`, `regex`, `length`,
+`numeric`, `email`. A Button action can also be
+`{"functionCall": {"call": "openUrl", "args": {"url": "https://…"}}}` to open a
+link without messaging the agent.
+
 ## Actions
 
 A Button's `action.event` is delivered to **the thread that called

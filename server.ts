@@ -368,6 +368,20 @@ export default async function plugin(bb: BbPluginApi) {
     return (await readSurface(surface.id))!;
   }
 
+  /** A payload of only deleteSurface messages deletes those surfaces (owner thread only). Null if not such a payload. */
+  async function handleDeletes(raw: unknown, threadId: string | null): Promise<string | null> {
+    const list = Array.isArray(raw) ? raw : null;
+    if (!list?.length || !list.every((m: any) => m?.deleteSurface)) return null;
+    const out: string[] = [];
+    for (const m of list as any[]) {
+      const id = String(m.deleteSurface.surfaceId ?? "");
+      const owner = (db.prepare("SELECT thread_id FROM surfaces WHERE id = ?").get(id) as any)?.thread_id;
+      if (owner && threadId && owner !== threadId) out.push(`"${id}" belongs to another thread; not deleted.`);
+      else out.push((await deleteSurface(id)) ? `Deleted "${id}".` : `No surface "${id}".`);
+    }
+    return out.join("\n");
+  }
+
   async function deleteSurface(id: string): Promise<boolean> {
     const result = db.prepare("DELETE FROM surfaces WHERE id = ?").run(id);
     if (result.changes > 0) {
@@ -453,6 +467,19 @@ export default async function plugin(bb: BbPluginApi) {
 
   // ── Agent Tool ───────────────────────────────────────────────────────
   bb.agents.registerTool({
+    name: "a2ui_check",
+    description:
+      "Validate A2UI v1.0 messages exactly as a2ui_render would, without rendering or storing anything. " +
+      "Returns 'valid' or the specific problems (unknown component, missing property, dangling child id, bad binding).",
+    parameters: { type: "object" as const, properties: { messages: agentToolInputSchema.properties.messages }, required: ["messages"] },
+    async execute(params: any) {
+      const checked = validateMessages(params?.messages, storedMessages);
+      if ("error" in checked) return { content: [{ type: "text" as const, text: checked.error }], isError: true };
+      return `Valid: ${checked.partial ? "partial update to" : "full render of"} surface "${checked.surfaceId}" (${checked.messages.length} messages). Nothing was stored.`;
+    },
+  });
+
+  bb.agents.registerTool({
     name: "a2ui_render",
     description:
       "Render an interactive A2UI (Agent-to-User Interface) surface inline in the chat. " +
@@ -465,9 +492,12 @@ export default async function plugin(bb: BbPluginApi) {
       "To update an existing surface's data only, send just an updateDataModel message with its surfaceId. " +
       "Payloads are validated; errors come back as text so you can fix and retry. " +
       "When the user presses a Button, its action arrives as a new message starting with [a2ui_action] " +
-      "(or as this tool's result when awaitAction is true). Re-render with the same surfaceId to update it.",
+      "(or as this tool's result when awaitAction is true). Re-render with the same surfaceId to update it. " +
+      "Send only deleteSurface messages to remove a surface. Use a2ui_check to validate without rendering.",
     parameters: agentToolInputSchema,
     async execute(params: any, ctx) {
+      const deleted = await handleDeletes(params?.messages, ctx.threadId);
+      if (deleted !== null) return deleted;
       const checked = validateMessages(params?.messages, storedMessages);
       if ("error" in checked) {
         return { content: [{ type: "text" as const, text: checked.error }], isError: true };
@@ -612,6 +642,8 @@ export default async function plugin(bb: BbPluginApi) {
             return { exitCode: 1, stderr: "Messages must be a JSON array." };
           }
 
+          const deleted = await handleDeletes(messages, ctx?.threadId ?? null);
+          if (deleted !== null) return { exitCode: 0, stdout: deleted };
           const checked = validateMessages(messages, storedMessages);
           if ("error" in checked) return { exitCode: 1, stderr: checked.error };
 

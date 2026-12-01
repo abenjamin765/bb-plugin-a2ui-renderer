@@ -13,7 +13,7 @@ bb plugin install git:github.com/abenjamin765/bb-plugin-a2ui-renderer
 
 The plugin adds:
 
-- **`a2ui_render`** agent tool, plus the `a2ui-render` skill that teaches agents the protocol.
+- **`a2ui_render`** and **`a2ui_check`** agent tools (render, or validate without rendering), plus the `a2ui-render` skill that teaches agents the protocol, including input checks and formatting functions.
 - **Inline surfaces** in chat via the `::a2ui-inline{surface="<id>"}` directive (the tool result tells the agent to include it).
 - **A2UI Surfaces** panel in the sidebar: every stored surface, click to preview.
 - **`bb a2ui`** CLI to send, list, inspect and delete surfaces.
