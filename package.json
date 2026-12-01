@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-a2ui-renderer",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Agents in bb draw interactive cards in chat (approvals, forms, live status boards) using the A2UI protocol; button clicks come back to the agent.",
   "license": "MIT",
   "repository": {
@@ -28,7 +28,7 @@
   },
   "bb": {
     "name": "A2UI Live Cards",
-    "description": "Lets agents put clickable cards in chat — approvals, intake forms, live status boards — and get your answers back as structured data. A button click reaches the agent that drew the card and wakes it, with every value you entered. An agent can pause until you answer, turning a confirmation into a real gate. A coordinator gets a live board of its child agents that updates itself, with status badges and Stop buttons. Uses the open A2UI v1.0 protocol, styled with bb's own controls.",
+    "description": "Lets agents put clickable cards in chat — approvals, intake forms, live status boards — and get your answers back as structured data. A button click reaches the agent that drew the card and wakes it, with every value you entered. A Review button on any agent message shows its question and the files it changed, with one-click answers. An agent can also pause until you answer, turning a confirmation into a real gate. A coordinator gets a live board of its child agents that updates itself, with status badges and Stop buttons. Uses the open A2UI v1.0 protocol, styled with bb's own controls.",
     "branding": {
       "icon": "./icons/a2ui.svg"
     },

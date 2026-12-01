@@ -136,7 +136,8 @@ CLI equivalent for hand-testing: `bb a2ui send examples/plan-approval.json --nam
 ## Asking the user (shortcut)
 
 For a review, approval or question, call `a2ui_ask(title, body?, options?, allowReply?)` instead of
-writing A2UI: `options` become buttons (first is primary), `allowReply` adds a text box.
+writing A2UI: `options` become buttons (first is primary), `allowReply` adds a text box, and `files` (absolute paths)
+shows each file with a preview and an Open button — pass the files you want reviewed.
 The answer arrives as `[a2ui_action]` with `context.choice` or `context.reply`.
 
 ## Team board (coordinators)

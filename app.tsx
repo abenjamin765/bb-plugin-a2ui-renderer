@@ -14,9 +14,11 @@ import type { ReactNode } from "react";
 import {
   definePluginApp,
   experimental_Icon as BbIcon,
+  useBbNavigate,
   useRealtime,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
+import type { ExperimentalMessageMetadataProps } from "@get-bb/plugin-sdk/app";
 import type { PluginMessageDirectiveProps, PluginPendingInteractionProps } from "@get-bb/plugin-sdk/app";
 import { A2uiSurface, createComponentImplementation, useA2uiSurface } from "@a2ui/react";
 import type { ReactCatalogComponent } from "@a2ui/react";
@@ -540,6 +542,9 @@ function SurfaceRendererInner({
   const [surfaces, setSurfaces] = useState<SurfaceModel<ReactCatalogComponent>[]>([]);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const navigate = useBbNavigate();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
   const onActionRef = useRef(onAction);
   onActionRef.current = onAction;
   const threadIdRef = useRef(threadId);
@@ -575,6 +580,12 @@ function SurfaceRendererInner({
   useEffect(() => {
     if (!record) return;
     const handleAction = async (action: ActionPayload) => {
+      // "Open" on a file in a review card: open bb's preview, don't message anyone.
+      if (action.name === "open_file") {
+        const { path, hostId } = (action.context ?? {}) as { path?: string; hostId?: string };
+        if (path && hostId) navigateRef.current.experimental_openFilePreview({ target: { kind: "host", hostId, path }, location: null });
+        return;
+      }
       const key = `${action.surfaceId}::${action.sourceComponentId}::${lastClickedPath}`;
       if (surfaceBusy(action.surfaceId)) return;
       setActionStatus(key, "pending");
@@ -884,6 +895,39 @@ function SurfaceList() {
   );
 }
 
+// ── "Review" in an agent message's action row ──────────────────────────
+function ReviewButton({ message }: ExperimentalMessageMetadataProps) {
+  const rpc = useRpc<typeof rpcContract>();
+  const [state, setState] = useState<"idle" | "busy" | "error">("idle");
+  const [error, setError] = useState("");
+  if (message.role !== "assistant" || !message.turnId) return null;
+  const turnId = message.turnId;
+  return (
+    <button
+      type="button"
+      title={state === "error" ? `Couldn't open a review card: ${error}` : "Review this with a card: see the files, then approve, request changes or reply"}
+      disabled={state === "busy"}
+      className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+      onClick={() => {
+        setState("busy");
+        rpc.call("open_review", { threadId: message.threadId, turnId }).then(
+          (r) => {
+            setError(r.error ?? "");
+            setState(r.ok ? "idle" : "error");
+          },
+          (e) => {
+            setError(e instanceof Error ? e.message : String(e));
+            setState("error");
+          },
+        );
+      }}
+    >
+      <BbIcon name={state === "error" ? "AlertCircle" : "ListTodo"} className="size-3.5" />
+      Review
+    </button>
+  );
+}
+
 // ── Plugin registration ────────────────────────────────────────────────
 export default definePluginApp((app) => {
   // Message directive: ::a2ui-inline{surface="id"} renders inline in chat
@@ -897,6 +941,8 @@ export default definePluginApp((app) => {
     id: "a2ui-await",
     component: A2uiAwaitInteraction,
   });
+
+  app.slots.experimental_messageMetadata({ id: "a2ui-review", placement: "actionRow", component: ReviewButton });
 
   // Sidebar panel for surface management (list, delete)
   app.slots.navPanel({

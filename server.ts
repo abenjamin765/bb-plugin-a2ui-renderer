@@ -6,7 +6,8 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { applyDataModelUpdates } from "./data-model";
-import { buildAskCard, detectWaitingOnUser } from "./ask-card";
+import { buildAskCard, detectWaitingOnUser, type FilePreview } from "./ask-card";
+import { readFileSync, statSync } from "node:fs";
 import { boardSurfaceId, buildTeamBoard, STOP_ACTION, TEAM_BOARD_PREFIX } from "./team-board";
 import { MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
@@ -43,6 +44,10 @@ export const rpcContract = defineRpcContract({
     output: z.object({ deleted: z.boolean() }),
   },
   /** Persist the user's data-model edits so they survive re-render/reload. */
+  open_review: {
+    input: z.object({ threadId: z.string(), turnId: z.string() }),
+    output: z.object({ ok: z.boolean(), error: z.string().optional() }),
+  },
   save_data_model: {
     input: z.object({ id: z.string(), updatedAt: z.string(), dataModel: z.any() }),
     output: z.object({ saved: z.boolean() }),
@@ -442,6 +447,93 @@ export default async function plugin(bb: BbPluginApi) {
   }
   bb.onDispose(() => boardTimers.forEach((t) => clearTimeout(t)));
 
+  // ── Review cards: show what's being asked, the artifact, and answer buttons ──
+  function previewFile(path: string, diff?: string): string {
+    try {
+      if (statSync(path).size > 2_000_000) throw new Error("too big");
+      const text = readFileSync(path, "utf8");
+      const lines = text.split("\n");
+      const head = lines.slice(0, 40).join("\n").slice(0, 2500);
+      return head + (lines.length > 40 || text.length > 2500 ? "\n…" : "");
+    } catch {
+      return (diff ?? "(file not readable from here)").slice(0, 2500);
+    }
+  }
+
+  async function hostIdOf(threadId: string): Promise<string | null> {
+    const [t] = await bb.sdk.threads.list({ threadIds: [threadId], limit: 1 });
+    return (t as any)?.environmentHostId ?? null;
+  }
+
+  /** The agent's final message and the files it changed in one turn. */
+  async function readTurn(threadId: string, turnId: string) {
+    const rows = await bb.sdk.threads.events.list({ threadId, types: ["item/completed"], order: "desc", limit: "100" }) // ponytail: API max 100; very old turns may not be found, page with beforeSeq if needed;
+    let text = "";
+    const files = new Map<string, string | undefined>();
+    for (const row of rows as any[]) {
+      if (row?.scope?.turnId !== turnId) continue;
+      const item = row?.data?.item;
+      if (item?.type === "agentMessage" && !text) text = String(item.text ?? "");
+      if (item?.type === "fileChange")
+        for (const c of item.changes ?? []) if (c?.path && c.kind !== "delete" && !files.has(c.path)) files.set(c.path, c.diff);
+    }
+    return { text, files: [...files].map(([path, diff]) => ({ path, diff })) };
+  }
+
+  /** Show a card in place of the composer; the user's answer is sent as their next message. */
+  const composerAborts = new Map<string, AbortController>();
+  bb.events.on("thread.active", ({ thread }: any) => composerAborts.get(thread?.id)?.abort()); // moved on without answering
+  async function askInComposer(threadId: string, id: string, title: string, messages: any[]) {
+    composerAborts.get(threadId)?.abort();
+    db.prepare("DELETE FROM surfaces WHERE id = ?").run(id); // fresh card each time
+    const surface = await upsertSurface({ id, name: title, messages, source: "agent", threadId });
+    const abort = new AbortController();
+    composerAborts.set(threadId, abort);
+    try {
+      const result = await bb.ui.requestInput(
+        {
+          threadId,
+          rendererId: AWAIT_RENDERER_ID,
+          title,
+          payload: { surfaceId: surface.id, updatedAt: surface.updatedAt },
+          describeSubmission: (v: any) => ({ title: String(v?.context?.choice ?? "Replied").slice(0, 40) }),
+        },
+        { signal: abort.signal },
+      );
+      if (result.outcome !== "submitted") return;
+      const v = (result.value ?? {}) as any;
+      const choice = typeof v.context?.choice === "string" ? v.context.choice : "";
+      const reply = String(v.dataModel?.reply ?? v.context?.reply ?? "").trim();
+      const text = [choice, reply].filter(Boolean).join(choice && reply ? ": " : "");
+      if (text) await bb.sdk.threads.send({ threadId, mode: "auto", input: [{ type: "text", mentions: [], text }] });
+    } catch (cause) {
+      if (!(cause instanceof Error && cause.name === "AbortError")) bb.log.warn(`composer card failed: ${cause}`);
+    } finally {
+      if (composerAborts.get(threadId) === abort) composerAborts.delete(threadId);
+    }
+  }
+
+  async function openReview(threadId: string, turnId: string) {
+    const turn = await readTurn(threadId, turnId);
+    if (!turn.text && !turn.files.length) throw new Error("Couldn't find that message's turn.");
+    const hostId = await hostIdOf(threadId);
+    const files: FilePreview[] = turn.files.slice(0, 5).map((f) => ({ path: f.path, hostId, preview: previewFile(f.path, f.diff) }));
+    // Quote just the ask: the last paragraph with a question, else the last paragraph.
+    const paras = turn.text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+    const ask = [...paras].reverse().find((p) => /\?/.test(p) && !p.startsWith("```")) ?? paras[paras.length - 1] ?? "";
+    const quote = ask.length > 500 ? ask.slice(0, 500) + "…" : ask;
+    const guess = detectWaitingOnUser(turn.text);
+    const messages = buildAskCard(`review-${threadId}`, {
+      title: "",
+      body: quote ? `**The agent asks:** ${quote}` : undefined,
+      files,
+      options: guess?.options.length ? guess.options : ["Approve", "Request changes"],
+      allowReply: true,
+      replyPlaceholder: "Optional: what to change, or your answer…",
+    });
+    void askInComposer(threadId, `review-${threadId}`, "Review", messages);
+  }
+
   // ── Auto reply card: when an agent's turn ends waiting on the user ───
   const settings = bb.settings.define({
     autoReplyCard: {
@@ -451,47 +543,23 @@ export default async function plugin(bb: BbPluginApi) {
       default: false, // off until the card can show what's being asked and the artifact
     },
   });
-  const replyAborts = new Map<string, AbortController>();
-  bb.events.on("thread.active", ({ thread }: any) => replyAborts.get(thread?.id)?.abort()); // user or agent moved on
   bb.events.on("thread.idle", async ({ thread, lastAssistantText }: any) => {
     try {
       if (!thread?.id || thread.parentThreadId) return; // child threads are read by their coordinator, not the user
-      if (thread.hasPendingInteraction || replyAborts.has(thread.id)) return;
+      if (thread.hasPendingInteraction || composerAborts.has(thread.id)) return;
       if (!(await settings.get()).autoReplyCard) return;
       if (/::a2ui-inline\{/.test(lastAssistantText ?? "")) return; // the agent already gave a card
       const guess = detectWaitingOnUser(lastAssistantText);
       if (!guess) return;
-      const id = `reply-${thread.id}`;
-      const messages = buildAskCard(id, {
-        title: "", // the composer frame already says "Reply to the agent"
+      const messages = buildAskCard(`reply-${thread.id}`, {
+        title: "",
         options: guess.options,
         allowReply: true,
         replyPlaceholder: guess.options.length ? "Optional: what to change, or anything else…" : "Your answer…",
       });
-      await db.prepare("DELETE FROM surfaces WHERE id = ?").run(id); // fresh card each time
-      const surface = await upsertSurface({ id, name: "Reply to the agent", messages, source: "agent", threadId: thread.id });
-      const abort = new AbortController();
-      replyAborts.set(thread.id, abort);
-      const result = await bb.ui
-        .requestInput(
-          {
-            threadId: thread.id,
-            rendererId: AWAIT_RENDERER_ID,
-            title: "Reply to the agent",
-            payload: { surfaceId: surface.id, updatedAt: surface.updatedAt },
-            describeSubmission: (v: any) => ({ title: String(v?.context?.choice ?? "Replied").slice(0, 40) }),
-          },
-          { signal: abort.signal },
-        )
-        .finally(() => replyAborts.delete(thread.id));
-      if (result.outcome !== "submitted") return;
-      const v = (result.value ?? {}) as any;
-      const choice = typeof v.context?.choice === "string" ? v.context.choice : "";
-      const reply = String(v.dataModel?.reply ?? v.context?.reply ?? "").trim();
-      const text = [choice, reply].filter(Boolean).join(choice && reply ? ": " : "");
-      if (text) await bb.sdk.threads.send({ threadId: thread.id, mode: "auto", input: [{ type: "text", mentions: [], text }] });
+      await askInComposer(thread.id, `reply-${thread.id}`, "Reply to the agent", messages);
     } catch (cause) {
-      if (!(cause instanceof Error && cause.name === "AbortError")) bb.log.warn(`reply card failed: ${cause}`);
+      bb.log.warn(`reply card failed: ${cause}`);
     }
   });
 
@@ -559,6 +627,14 @@ export default async function plugin(bb: BbPluginApi) {
     },
     get_surface: async ({ id }) => ({ surface: await readSurface(id) }),
     delete_surface: async ({ id }) => ({ deleted: await deleteSurface(id) }),
+    open_review: async ({ threadId, turnId }) => {
+      try {
+        await openReview(threadId, turnId);
+        return { ok: true };
+      } catch (cause) {
+        return { ok: false, error: cause instanceof Error ? cause.message : String(cause) };
+      }
+    },
     save_data_model: async ({ id, updatedAt, dataModel }) => ({ saved: saveDataModel(id, updatedAt, dataModel) }),
     submit_action: async (input) => {
       try {
@@ -589,6 +665,11 @@ export default async function plugin(bb: BbPluginApi) {
         options: { type: "array" as const, items: { type: "string" as const }, description: "Up to 4 button labels, most likely answer first" },
         allowReply: { type: "boolean" as const, description: "Show a text box for typed feedback (default: true when there are no options)" },
         replyPlaceholder: { type: "string" as const },
+        files: {
+          type: "array" as const,
+          items: { type: "string" as const },
+          description: "Absolute paths of files to review; each shows a preview and an Open button",
+        },
       },
       required: ["title"],
     },
@@ -597,7 +678,12 @@ export default async function plugin(bb: BbPluginApi) {
         return { content: [{ type: "text" as const, text: "a2ui_ask needs a `title`." }], isError: true };
       }
       const id = `ask-${Math.random().toString(36).slice(2, 10)}`;
-      const checked = validateMessages(buildAskCard(id, params), storedMessages);
+      const hostId = Array.isArray(params.files) && params.files.length ? await hostIdOf(ctx.threadId) : null;
+      const files: FilePreview[] = (Array.isArray(params.files) ? params.files : [])
+        .filter((f: unknown) => typeof f === "string")
+        .slice(0, 5)
+        .map((path: string) => ({ path, hostId, preview: previewFile(path) }));
+      const checked = validateMessages(buildAskCard(id, { ...params, files }), storedMessages);
       if ("error" in checked) return { content: [{ type: "text" as const, text: checked.error }], isError: true };
       const surface = await upsertSurface({ id, name: params.title.slice(0, 80), messages: checked.messages, source: "agent", threadId: ctx.threadId });
       return (

@@ -3,6 +3,10 @@
 
 export const ASK_CHOICE = "ask_choice";
 export const ASK_REPLY = "ask_reply";
+/** Handled in the app (opens bb's file preview); never sent to the agent. */
+export const OPEN_FILE = "open_file";
+
+export type FilePreview = { path: string; hostId?: string | null; preview: string };
 
 export type AskInput = {
   title: string;
@@ -13,6 +17,14 @@ export type AskInput = {
   /** Show a text box for a free-form reply. */
   allowReply?: boolean;
   replyPlaceholder?: string;
+  /** Files to show with a preview and an Open button (the artifact being reviewed). */
+  files?: FilePreview[];
+};
+
+const fence = (path: string, text: string) => {
+  if (/\.(md|markdown)$/i.test(path)) return text;
+  const lang = (path.match(/\.([a-z0-9]+)$/i)?.[1] ?? "").toLowerCase();
+  return "```" + lang + "\n" + text.replace(/```/g, "ˋˋˋ") + "\n```";
 };
 
 const CATALOG = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
@@ -32,6 +44,28 @@ export function buildAskCard(surfaceId: string, input: AskInput): any[] {
     components.push({ id: "body", component: "Text", text: String(input.body).slice(0, 4000) });
     col.push("body");
   }
+  (input.files ?? []).slice(0, 5).forEach((f, i) => {
+    const name = f.path.split("/").pop() || f.path;
+    const dir = f.path.slice(0, f.path.length - name.length);
+    components.push(
+      { id: `file${i}`, component: "Card", child: `file${i}Col` },
+      { id: `file${i}Col`, component: "Column", children: [`file${i}Head`, `file${i}Body`] },
+      { id: `file${i}Head`, component: "Row", children: [`file${i}Name`, `file${i}Open`], align: "center" },
+      { id: `file${i}Name`, component: "Column", children: [`file${i}Title`, `file${i}Dir`], weight: 1 },
+      { id: `file${i}Title`, component: "Text", text: `**${name.replace(/[*_`[\]]/g, "\\$&")}**` },
+      { id: `file${i}Dir`, component: "Text", variant: "caption", text: dir || " " },
+      { id: `file${i}OpenTxt`, component: "Text", text: "Open" },
+      {
+        id: `file${i}Open`,
+        component: "Button",
+        variant: "borderless",
+        child: `file${i}OpenTxt`,
+        action: { event: { name: OPEN_FILE, context: { path: f.path, hostId: f.hostId ?? "" } } },
+      },
+      { id: `file${i}Body`, component: "Text", text: fence(f.path, f.preview) },
+    );
+    col.push(`file${i}`);
+  });
   if (allowReply) {
     components.push({
       id: "reply",

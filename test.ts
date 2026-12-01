@@ -54,3 +54,12 @@ test("detects messages that wait on the user", () => {
   assert.equal(detectWaitingOnUser("I reviewed the logs and fixed the flaky test. Committed as abc123."), null);
   assert.equal(detectWaitingOnUser(null), null);
 });
+
+test("review card frames each file with an Open action", () => {
+  const m = buildAskCard("review-t", { title: "", body: "**The agent asks:** ok?", files: [{ path: "/tmp/a.md", hostId: "h", preview: "# A" }, { path: "/x/b.ts", hostId: "h", preview: "x" }], options: ["Approve"] });
+  const comps = m[1].updateComponents.components;
+  assert.equal(comps.find((c: any) => c.id === "file0").component, "Card");
+  assert.equal(comps.find((c: any) => c.id === "file0Open").action.event.name, "open_file");
+  assert.equal(comps.find((c: any) => c.id === "file1Body").text, "```ts\nx\n```");
+  assert.equal(comps.find((c: any) => c.id === "file0Body").text, "# A");
+});
