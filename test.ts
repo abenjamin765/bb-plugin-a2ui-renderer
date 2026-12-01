@@ -31,3 +31,26 @@ test("team board maps statuses, counts, and escapes titles", () => {
   assert.equal(model.agents[0].meta, "2m ago");
   assert.equal(model.summary, "1 running · 1 need you · 1 failed");
 });
+
+import { buildAskCard } from "./ask-card.ts";
+
+test("ask card: options become buttons, reply box defaults on when no options", () => {
+  const ids = (m: any[]) => m[1].updateComponents.components.map((c: any) => c.id);
+  const withOpts = buildAskCard("ask-1", { title: "Review plan", body: "Details", options: ["Approve", "Request changes"] });
+  assert.ok(ids(withOpts).includes("opt0") && ids(withOpts).includes("opt1"));
+  assert.ok(!ids(withOpts).includes("reply"));
+  const replyOnly = buildAskCard("ask-2", { title: "What should the title be?" });
+  assert.ok(ids(replyOnly).includes("reply") && ids(replyOnly).includes("send"));
+});
+
+import { detectWaitingOnUser } from "./ask-card.ts";
+
+test("detects messages that wait on the user", () => {
+  assert.deepEqual(detectWaitingOnUser("Draft saved. Please check that the commands match."), { options: ["Approve", "Request changes"] });
+  assert.deepEqual(detectWaitingOnUser("Tests pass. Want me to open a PR?"), { options: ["Yes, go ahead", "No"] });
+  assert.deepEqual(detectWaitingOnUser("Which approach do you prefer?"), { options: [] });
+  assert.equal(detectWaitingOnUser("Done. All 12 tests pass and the PR is merged."), null);
+  assert.deepEqual(detectWaitingOnUser("Does this work for you, or would you like a different tone? I'll finalize it once you've reviewed it."), { options: ["Approve", "Request changes"] });
+  assert.equal(detectWaitingOnUser("I reviewed the logs and fixed the flaky test. Committed as abc123."), null);
+  assert.equal(detectWaitingOnUser(null), null);
+});

@@ -133,6 +133,12 @@ CLI equivalent for hand-testing: `bb a2ui send examples/plan-approval.json --nam
 - To remove a surface, call `a2ui_render` with only
   `[{"version":"1.0","deleteSurface":{"surfaceId":"<id>"}}]`.
 
+## Asking the user (shortcut)
+
+For a review, approval or question, call `a2ui_ask(title, body?, options?, allowReply?)` instead of
+writing A2UI: `options` become buttons (first is primary), `allowReply` adds a text box.
+The answer arrives as `[a2ui_action]` with `context.choice` or `context.reply`.
+
 ## Team board (coordinators)
 
 If you spawn child threads, call `a2ui_team_board(title?)` once (or run

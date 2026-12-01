@@ -6,6 +6,7 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { applyDataModelUpdates } from "./data-model";
+import { buildAskCard, detectWaitingOnUser } from "./ask-card";
 import { boardSurfaceId, buildTeamBoard, STOP_ACTION, TEAM_BOARD_PREFIX } from "./team-board";
 import { MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
@@ -441,6 +442,59 @@ export default async function plugin(bb: BbPluginApi) {
   }
   bb.onDispose(() => boardTimers.forEach((t) => clearTimeout(t)));
 
+  // ── Auto reply card: when an agent's turn ends waiting on the user ───
+  const settings = bb.settings.define({
+    autoReplyCard: {
+      type: "boolean",
+      label: "Reply card when an agent is waiting on you",
+      description: "When an agent ends its turn asking you to review, approve or answer, show quick-reply buttons and a text box in place of the message box.",
+      default: true,
+    },
+  });
+  const replyAborts = new Map<string, AbortController>();
+  bb.events.on("thread.active", ({ thread }: any) => replyAborts.get(thread?.id)?.abort()); // user or agent moved on
+  bb.events.on("thread.idle", async ({ thread, lastAssistantText }: any) => {
+    try {
+      if (!thread?.id || thread.parentThreadId) return; // child threads are read by their coordinator, not the user
+      if (thread.hasPendingInteraction || replyAborts.has(thread.id)) return;
+      if (!(await settings.get()).autoReplyCard) return;
+      if (/::a2ui-inline\{/.test(lastAssistantText ?? "")) return; // the agent already gave a card
+      const guess = detectWaitingOnUser(lastAssistantText);
+      if (!guess) return;
+      const id = `reply-${thread.id}`;
+      const messages = buildAskCard(id, {
+        title: "", // the composer frame already says "Reply to the agent"
+        options: guess.options,
+        allowReply: true,
+        replyPlaceholder: guess.options.length ? "Optional: what to change, or anything else…" : "Your answer…",
+      });
+      await db.prepare("DELETE FROM surfaces WHERE id = ?").run(id); // fresh card each time
+      const surface = await upsertSurface({ id, name: "Reply to the agent", messages, source: "agent", threadId: thread.id });
+      const abort = new AbortController();
+      replyAborts.set(thread.id, abort);
+      const result = await bb.ui
+        .requestInput(
+          {
+            threadId: thread.id,
+            rendererId: AWAIT_RENDERER_ID,
+            title: "Reply to the agent",
+            payload: { surfaceId: surface.id, updatedAt: surface.updatedAt },
+            describeSubmission: (v: any) => ({ title: String(v?.context?.choice ?? "Replied").slice(0, 40) }),
+          },
+          { signal: abort.signal },
+        )
+        .finally(() => replyAborts.delete(thread.id));
+      if (result.outcome !== "submitted") return;
+      const v = (result.value ?? {}) as any;
+      const choice = typeof v.context?.choice === "string" ? v.context.choice : "";
+      const reply = String(v.dataModel?.reply ?? v.context?.reply ?? "").trim();
+      const text = [choice, reply].filter(Boolean).join(choice && reply ? ": " : "");
+      if (text) await bb.sdk.threads.send({ threadId: thread.id, mode: "auto", input: [{ type: "text", mentions: [], text }] });
+    } catch (cause) {
+      if (!(cause instanceof Error && cause.name === "AbortError")) bb.log.warn(`reply card failed: ${cause}`);
+    }
+  });
+
   /** Stop button on a team board: handled here, only for the board owner's own children. */
   async function handleBoardAction(surface: Surface, name: string, context?: Record<string, unknown>) {
     if (name !== STOP_ACTION || !surface.id.startsWith(TEAM_BOARD_PREFIX) || !surface.threadId) return null;
@@ -518,6 +572,41 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   // ── Agent Tool ───────────────────────────────────────────────────────
+
+  bb.agents.registerTool({
+    name: "a2ui_ask",
+    description:
+      "Ask the user for a review, decision or answer with a card in the chat instead of ending your turn with a question in prose. " +
+      "Use it whenever you are about to say you are waiting on the user: 'please review…', 'let me know if…', 'which option…', " +
+      "'should I proceed?'. Put what they need to look at in `body` (markdown, links ok), the likely answers as `options` " +
+      "(e.g. ['Approve', 'Request changes']), and set `allowReply` when they may need to type feedback. " +
+      "Then end your turn; their click or reply arrives as an [a2ui_action] message with `choice` or `reply` in its context.",
+    parameters: {
+      type: "object" as const,
+      properties: {
+        title: { type: "string" as const, description: "Short question or what needs review, e.g. 'Review the migration plan'" },
+        body: { type: "string" as const, description: "Markdown: what to review or decide, with key facts and links" },
+        options: { type: "array" as const, items: { type: "string" as const }, description: "Up to 4 button labels, most likely answer first" },
+        allowReply: { type: "boolean" as const, description: "Show a text box for typed feedback (default: true when there are no options)" },
+        replyPlaceholder: { type: "string" as const },
+      },
+      required: ["title"],
+    },
+    async execute(params: any, ctx) {
+      if (typeof params?.title !== "string" || !params.title.trim()) {
+        return { content: [{ type: "text" as const, text: "a2ui_ask needs a `title`." }], isError: true };
+      }
+      const id = `ask-${Math.random().toString(36).slice(2, 10)}`;
+      const checked = validateMessages(buildAskCard(id, params), storedMessages);
+      if ("error" in checked) return { content: [{ type: "text" as const, text: checked.error }], isError: true };
+      const surface = await upsertSurface({ id, name: params.title.slice(0, 80), messages: checked.messages, source: "agent", threadId: ctx.threadId });
+      return (
+        `Card is ready. Include this directive on its own line in your reply, then end your turn; ` +
+        `the user's answer arrives as an [a2ui_action] message:\n\n${makeDirective(surface.id)}`
+      );
+    },
+  });
+
   bb.agents.registerTool({
     name: "a2ui_team_board",
     description:
