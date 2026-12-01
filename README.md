@@ -1,4 +1,4 @@
-# A2UI Renderer for bb
+# A2UI Live Cards for bb
 
 Lets agents in [bb](https://getbb.app) show interactive UI in chat — approval
 cards, intake forms, live status boards, triage checklists — using the
