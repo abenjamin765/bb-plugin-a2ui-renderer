@@ -29,7 +29,7 @@ coordinator keeps one live status board instead of posting new messages.
 
 Payloads are validated; errors go back to the agent as text so it can fix and
 retry. See [skills/a2ui-render/SKILL.md](skills/a2ui-render/SKILL.md) for the
-full agent guide and [examples/](examples/) for ready-made surfaces.
+full agent guide and [skills/a2ui-render/examples/](skills/a2ui-render/examples/) for ready-made surfaces.
 
 ### Actions
 

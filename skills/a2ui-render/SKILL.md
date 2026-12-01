@@ -1,14 +1,14 @@
 ---
 name: a2ui-render
-description: Render interactive A2UI (Agent-to-User Interface) surfaces inside BB using the a2ui_render tool. Use when asked to show a form, dashboard, list, card, or any interactive UI element — not just text or code blocks.
+description: "Put an interactive card in the bb chat (A2UI) instead of asking in prose. Use it proactively whenever you need a decision or approval from the user (pick A/B/C, approve a plan, confirm a destructive step), need structured input (a task brief, config, a checklist to tick), want a status card you will keep updating in place, or have spawned child threads and want a live team board (a2ui_team_board). The user's click comes back to you as an [a2ui_action] message with their values. Also use when asked to show a form, dashboard, list or card."
 ---
 
 # A2UI Renderer
 
 Render native, interactive UI surfaces inside BB chat with the **a2ui_render**
 tool: declarative JSON messages → real React components with live data binding
-and two-way actions. See `USE_CASES.md` for when this pays off and `examples/`
-for complete, validated payloads.
+and two-way actions. Complete, validated payloads live in `examples/` next to
+this file (paths below are relative to this skill's directory).
 
 ## When to use a2ui_render vs markdown vs inline-vis
 
