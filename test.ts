@@ -44,6 +44,22 @@ test("ask card: options become buttons, reply box defaults on when no options", 
 });
 
 import { detectWaitingOnUser } from "./ask-card.ts";
+import { buildDiagramMessages, checkDiagram } from "./diagram.ts";
+
+test("diagram validates graph references and renders through A2UI", () => {
+  const input = { surfaceId: "flow-1", title: "Request flow", kind: "workflow", nodes: [
+    { id: "ask", label: "Ask" }, { id: "answer", label: "Answer", detail: "Checked answer" },
+  ], edges: [{ from: "ask", to: "answer", label: "result" }] };
+  const checked = checkDiagram(input);
+  assert.ok("diagram" in checked);
+  if (!("diagram" in checked)) return;
+  const messages = buildDiagramMessages(checked.diagram);
+  assert.equal(messages[1]?.updateComponents?.components[0]?.component, "Diagram");
+  assert.equal(messages[0]?.createSurface?.surfaceId, "flow-1");
+  const invalid = checkDiagram({ ...input, edges: [{ from: "ask", to: "missing" }] });
+  assert.ok("error" in invalid);
+  if ("error" in invalid) assert.match(invalid.error, /missing node/);
+});
 
 test("detects messages that wait on the user", () => {
   assert.deepEqual(detectWaitingOnUser("Draft saved. Please check that the commands match."), { options: ["Approve", "Request changes"] });
@@ -56,10 +72,33 @@ test("detects messages that wait on the user", () => {
 });
 
 test("review card frames each file with an Open action", () => {
-  const m = buildAskCard("review-t", { title: "", body: "**The agent asks:** ok?", files: [{ path: "/tmp/a.md", hostId: "h", preview: "# A" }, { path: "/x/b.ts", hostId: "h", preview: "x" }], options: ["Approve"] });
+  const m = buildAskCard("review-t", { title: "", body: "**The agent asks:** ok?", files: [{ path: "/tmp/a.md", hostId: "h", kind: "text", preview: "# A" }, { path: "/x/b.ts", hostId: "h", kind: "text", preview: "x" }], options: ["Approve"] });
   const comps = m[1].updateComponents.components;
   assert.equal(comps.find((c: any) => c.id === "file0").component, "Card");
   assert.equal(comps.find((c: any) => c.id === "file0Open").action.event.name, "open_file");
   assert.equal(comps.find((c: any) => c.id === "file1Body").text, "```ts\nx\n```");
   assert.equal(comps.find((c: any) => c.id === "file0Body").text, "# A");
+});
+
+import { readFilePreview } from "./file-preview.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test("review card renders PNG bytes as an image instead of text", () => {
+  const dir = mkdtempSync(join(tmpdir(), "a2ui-image-test-"));
+  try {
+    const path = join(dir, "sample.png");
+    writeFileSync(path, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+    const preview = readFilePreview(path);
+    assert.equal(preview.kind, "image");
+    if (preview.kind !== "image") return;
+    const card = buildAskCard("image-review", { title: "Review", files: [preview] });
+    const image = card[1].updateComponents.components.find((c: any) => c.id === "file0Body");
+    assert.equal(image.component, "Image");
+    assert.match(image.url, /^data:image\/png;base64,/);
+    assert.equal(image.fit, "contain");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

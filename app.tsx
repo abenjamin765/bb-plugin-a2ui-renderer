@@ -27,7 +27,9 @@ import type { ActionPayload, SurfaceModel } from "@a2ui/web_core";
 import { setMarkdownRenderer } from "@a2ui/web_core/universal";
 import { renderMarkdown } from "@a2ui/markdown-it";
 import { basicCatalog, IconApi } from "@a2ui/web_core/catalogs/basic/v1";
-import { BadgeApi, BbButtonApi, isBadgeTone } from "./catalog";
+import { BadgeApi, BbButtonApi, DiagramApi, isBadgeTone } from "./catalog";
+import { DiagramView, DIAGRAM_CSS } from "./diagram-view";
+import type { Diagram } from "./diagram";
 import { clsx } from "clsx";
 import loadingMessages from "./loading-messages.json";
 import type { rpcContract, Surface } from "./server";
@@ -355,7 +357,7 @@ function ensureTheme() {
   themeInjected = true;
   const style = document.createElement("style");
   style.dataset.plugin = "a2ui-renderer";
-  style.textContent = THEME_CSS;
+  style.textContent = THEME_CSS + DIAGRAM_CSS;
   document.head.appendChild(style);
 }
 
@@ -481,6 +483,11 @@ const BbA2uiBadge = createComponentImplementation(BadgeApi, ({ props }) => {
   );
 });
 
+const BbA2uiDiagram = createComponentImplementation(DiagramApi, ({ props }) => {
+  const surface = useA2uiSurface();
+  return <DiagramView diagram={{ ...props, surfaceId: surface?.id ?? "diagram" } as Diagram} />;
+});
+
 const bbCatalog = new Catalog<ReactCatalogComponent>(
   basicCatalog.id,
   "1.0",
@@ -489,6 +496,7 @@ const bbCatalog = new Catalog<ReactCatalogComponent>(
       c.name === "Icon" ? BbA2uiIcon : c.name === "Button" ? BbA2uiButton : c,
     ),
     BbA2uiBadge,
+    BbA2uiDiagram,
   ] as ReactCatalogComponent[],
   Array.from(basicCatalog.functions.values()) as any,
   { themeSchema: basicCatalog.themeSchema },

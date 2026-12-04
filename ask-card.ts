@@ -6,7 +6,8 @@ export const ASK_REPLY = "ask_reply";
 /** Handled in the app (opens bb's file preview); never sent to the agent. */
 export const OPEN_FILE = "open_file";
 
-export type FilePreview = { path: string; hostId?: string | null; preview: string };
+import type { FilePreview } from "./file-preview";
+export type { FilePreview } from "./file-preview";
 
 export type AskInput = {
   title: string;
@@ -62,7 +63,9 @@ export function buildAskCard(surfaceId: string, input: AskInput): any[] {
         child: `file${i}OpenTxt`,
         action: { event: { name: OPEN_FILE, context: { path: f.path, hostId: f.hostId ?? "" } } },
       },
-      { id: `file${i}Body`, component: "Text", text: fence(f.path, f.preview) },
+      f.kind === "image"
+        ? { id: `file${i}Body`, component: "Image", url: f.url, description: name, fit: "contain", variant: "largeFeature" }
+        : { id: `file${i}Body`, component: "Text", text: fence(f.path, f.preview) },
     );
     col.push(`file${i}`);
   });
