@@ -4,6 +4,12 @@
 import { z } from "zod";
 import { basicCatalog, ButtonApi } from "@a2ui/web_core/catalogs/basic/v1";
 import { DataBindingSchema, DynamicStringSchema } from "@a2ui/web_core/v1_0";
+import { diagramSchema } from "./diagram";
+
+export const DiagramApi = {
+  name: "Diagram",
+  schema: diagramSchema.omit({ surfaceId: true }),
+};
 
 export const BADGE_TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 export type BadgeTone = (typeof BADGE_TONES)[number];
@@ -45,5 +51,6 @@ export const bbValidationCatalog = basicCatalog.copyWith({
   components: [
     ...Array.from(basicCatalog.components.values()).map((c) => (c.name === "Button" ? BbButtonApi : c)),
     BadgeApi,
+    DiagramApi,
   ] as any,
 });

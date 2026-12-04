@@ -7,11 +7,12 @@ import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { applyDataModelUpdates } from "./data-model";
 import { buildAskCard, detectWaitingOnUser, type FilePreview } from "./ask-card";
-import { readFileSync, statSync } from "node:fs";
+import { readFilePreview } from "./file-preview";
 import { boardSurfaceId, buildTeamBoard, STOP_ACTION, TEAM_BOARD_PREFIX } from "./team-board";
 import { MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { BADGE_TONES, bbValidationCatalog } from "./catalog";
+import { buildDiagramMessages, checkDiagram } from "./diagram";
 
 // ── Schemas ──────────────────────────────────────────────────────────────
 
@@ -84,9 +85,14 @@ function normalizeBindings(value: unknown): unknown {
   const obj = value as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   const isTemplate = Object.hasOwn(obj, "componentId");
+  // A literal action context can also contain a file `path`. Only a bare
+  // {path: "..."} is the old binding spelling; context fields stay literal.
+  const isPathBinding = !isTemplate && Object.keys(obj).length === 1 && typeof obj.path === "string";
+  const isCallBinding = !isTemplate && typeof obj.call === "string" &&
+    Object.keys(obj).every((key) => key === "call" || key === "args");
   for (const [k, v] of Object.entries(obj)) {
-    if (!isTemplate && k === "path" && typeof v === "string" && !Object.hasOwn(obj, "@path")) out["@path"] = v;
-    else if (!isTemplate && k === "call" && typeof v === "string" && !Object.hasOwn(obj, "@call")) out["@call"] = v;
+    if (isPathBinding && k === "path") out["@path"] = v;
+    else if (isCallBinding && k === "call") out["@call"] = v;
     else out[k] = normalizeBindings(v);
   }
   return out;
@@ -448,18 +454,6 @@ export default async function plugin(bb: BbPluginApi) {
   bb.onDispose(() => boardTimers.forEach((t) => clearTimeout(t)));
 
   // ── Review cards: show what's being asked, the artifact, and answer buttons ──
-  function previewFile(path: string, diff?: string): string {
-    try {
-      if (statSync(path).size > 2_000_000) throw new Error("too big");
-      const text = readFileSync(path, "utf8");
-      const lines = text.split("\n");
-      const head = lines.slice(0, 40).join("\n").slice(0, 2500);
-      return head + (lines.length > 40 || text.length > 2500 ? "\n…" : "");
-    } catch {
-      return (diff ?? "(file not readable from here)").slice(0, 2500);
-    }
-  }
-
   async function hostIdOf(threadId: string): Promise<string | null> {
     const [t] = await bb.sdk.threads.list({ threadIds: [threadId], limit: 1 });
     return (t as any)?.environmentHostId ?? null;
@@ -517,7 +511,9 @@ export default async function plugin(bb: BbPluginApi) {
     const turn = await readTurn(threadId, turnId);
     if (!turn.text && !turn.files.length) throw new Error("Couldn't find that message's turn.");
     const hostId = await hostIdOf(threadId);
-    const files: FilePreview[] = turn.files.slice(0, 5).map((f) => ({ path: f.path, hostId, preview: previewFile(f.path, f.diff) }));
+    const selected = turn.files.slice(0, 5);
+    const imageBudget = Math.floor(350_000 / selected.length);
+    const files: FilePreview[] = selected.map((f) => ({ ...readFilePreview(f.path, f.diff, imageBudget), hostId }));
     // Quote just the ask: the last paragraph with a question, else the last paragraph.
     const paras = turn.text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
     const ask = [...paras].reverse().find((p) => /\?/.test(p) && !p.startsWith("```")) ?? paras[paras.length - 1] ?? "";
@@ -649,6 +645,53 @@ export default async function plugin(bb: BbPluginApi) {
 
   // ── Agent Tool ───────────────────────────────────────────────────────
 
+  const diagramParameters = {
+    type: "object" as const,
+    properties: {
+      surfaceId: { type: "string" as const, description: "Unique id for this diagram; reuse it to replace the diagram in place" },
+      title: { type: "string" as const },
+      summary: { type: "string" as const, description: "One-sentence takeaway, optional" },
+      kind: { type: "string" as const, enum: ["architecture", "workflow", "dataflow", "concept", "timeline"] },
+      nodes: { type: "array" as const, items: { type: "object" as const, properties: {
+        id: { type: "string" as const }, label: { type: "string" as const }, detail: { type: "string" as const },
+        group: { type: "string" as const }, tone: { type: "string" as const, enum: ["neutral", "accent", "success", "warning", "danger"] },
+      }, required: ["id", "label"] } },
+      edges: { type: "array" as const, items: { type: "object" as const, properties: {
+        from: { type: "string" as const }, to: { type: "string" as const }, label: { type: "string" as const },
+      }, required: ["from", "to"] } },
+    }, required: ["surfaceId", "title", "nodes", "edges"],
+  };
+
+  bb.agents.registerTool({
+    name: "a2ui_diagram_check",
+    description: "Validate a diagram's nodes and connections without posting it. Use before a large diagram.",
+    parameters: diagramParameters,
+    async execute(params: any) {
+      const result = checkDiagram(params);
+      return "error" in result ? { content: [{ type: "text" as const, text: result.error }], isError: true } :
+        `Valid ${result.diagram.kind} diagram: ${result.diagram.nodes.length} nodes, ${result.diagram.edges.length} routes.`;
+    },
+  });
+
+  bb.agents.registerTool({
+    name: "a2ui_diagram",
+    description: "Show a polished, explorable diagram inline in chat. Prefer this over long prose when explaining a system, workflow, data flow, timeline, plan, or related ideas. Pass 2–24 concise nodes and labeled connections; each node may have a short detail revealed on click. The tool lays out and styles the map. Include the returned directive on its own line in your reply, with a brief takeaway. Reuse surfaceId to update the map.",
+    parameters: diagramParameters,
+    async execute(params: any, ctx) {
+      const result = checkDiagram(params);
+      if ("error" in result) return { content: [{ type: "text" as const, text: result.error }], isError: true };
+      const messages = buildDiagramMessages(result.diagram);
+      const checked = validateMessages(messages, storedMessages);
+      if ("error" in checked) return { content: [{ type: "text" as const, text: checked.error }], isError: true };
+      try {
+        await upsertSurface({ id: result.diagram.surfaceId, name: result.diagram.title, messages: checked.messages, source: "agent", threadId: ctx.threadId });
+      } catch (cause) {
+        return { content: [{ type: "text" as const, text: cause instanceof Error ? cause.message : String(cause) }], isError: true };
+      }
+      return `Diagram ready. Include this directive on its own line in your reply so it appears inline:\n\n${makeDirective(result.diagram.surfaceId)}`;
+    },
+  });
+
   bb.agents.registerTool({
     name: "a2ui_ask",
     description:
@@ -682,7 +725,7 @@ export default async function plugin(bb: BbPluginApi) {
       const files: FilePreview[] = (Array.isArray(params.files) ? params.files : [])
         .filter((f: unknown) => typeof f === "string")
         .slice(0, 5)
-        .map((path: string) => ({ path, hostId, preview: previewFile(path) }));
+        .map((path: string) => ({ ...readFilePreview(path, undefined, Math.floor(350_000 / Math.min(5, params.files.length))), hostId }));
       const checked = validateMessages(buildAskCard(id, { ...params, files }), storedMessages);
       if ("error" in checked) return { content: [{ type: "text" as const, text: checked.error }], isError: true };
       const surface = await upsertSurface({ id, name: params.title.slice(0, 80), messages: checked.messages, source: "agent", threadId: ctx.threadId });
@@ -725,7 +768,7 @@ export default async function plugin(bb: BbPluginApi) {
   bb.agents.registerTool({
     name: "a2ui_render",
     description:
-      "Render an interactive A2UI (Agent-to-User Interface) surface inline in the chat. " +
+      "Render an interactive A2UI (Agent-to-User Interface) surface inline in the chat. Use a2ui_diagram for visual explanations. " +
       "Composes declarative UI components (cards, forms, lists, buttons, text, images, status badges) " +
       "that render natively as React widgets with live data binding. " +
       `Use the Basic Catalog v1.0 components: ${COMPONENT_NAMES}. ` +

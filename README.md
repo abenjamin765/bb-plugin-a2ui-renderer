@@ -14,9 +14,10 @@ bb plugin install git:github.com/abenjamin765/bb-plugin-a2ui-renderer
 The plugin adds:
 
 - **`a2ui_render`** and **`a2ui_check`** agent tools (render, or validate without rendering), plus the `a2ui-render` skill that teaches agents the protocol, including input checks and formatting functions.
+- **`a2ui_diagram`** and **`a2ui_diagram_check`** turn a short list of nodes and connections into a styled, explorable map inline in chat. The map supports architecture, workflow, data flow, concept, and timeline explanations; click a node to focus its routes and read its detail.
 - **Inline surfaces** in chat via the `::a2ui-inline{surface="<id>"}` directive (the tool result tells the agent to include it).
 - **A2UI Surfaces** panel in the sidebar: every stored surface, click to preview.
-- **Review button** — every agent message gets a **Review** action. It opens a card with the agent's question, each file the agent changed in that turn (preview + Open in bb's file panel), and Approve / Request changes / reply. Your answer is sent as your next message.
+- **Review button** — every agent message gets a **Review** action. It opens a card with the agent's question, each file the agent changed in that turn (text or image preview + Open in bb's file panel), and Approve / Request changes / reply. Your answer is sent as your next message.
 - **Reply card (experimental, off by default)** — quick-reply buttons when an agent ends its turn waiting on you. Enable in the plugin settings.
 - **`a2ui_ask`** — agents can build a review/question card from a title, markdown body, option buttons and a reply box, without writing A2UI.
 - **Live team board** — `a2ui_team_board` (or `bb a2ui board`) shows a coordinator's child threads with status badges, links and Stop buttons, and keeps itself current as they start, finish, fail or wait on you.
@@ -60,6 +61,7 @@ bb additions, accepted under the basic `catalogId`:
 
 - `Badge` — status pill: `{"component":"Badge","text":"running","tone":"info"}`; tones `neutral | info | success | warning | danger`, both fields bindable.
 - `Button` variant `danger` for destructive actions.
+- `Diagram` — interactive node map with focused routes and details; use `a2ui_diagram` to build it without writing A2UI messages.
 
 Other A2UI renderers don't know these two; avoid them in surfaces meant to run
 outside bb. Everything renders with bb's own type, controls and colors, in

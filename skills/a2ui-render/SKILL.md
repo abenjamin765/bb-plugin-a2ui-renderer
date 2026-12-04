@@ -1,6 +1,6 @@
 ---
 name: a2ui-render
-description: "Put an interactive card in the bb chat (A2UI) instead of asking in prose. Use it proactively whenever you need a decision or approval from the user (pick A/B/C, approve a plan, confirm a destructive step), need structured input (a task brief, config, a checklist to tick), want a status card you will keep updating in place, or have spawned child threads and want a live team board (a2ui_team_board). The user's click comes back to you as an [a2ui_action] message with their values. Also use when asked to show a form, dashboard, list or card."
+description: "Show visual explanations and interactive cards in bb chat. Prefer a2ui_diagram over a long text explanation for systems, workflows, data flows, timelines, plans, and relationships. Use a2ui_ask for reviews and decisions, a2ui_render for forms and live cards, and a2ui_team_board for child threads."
 ---
 
 # A2UI Renderer
@@ -10,18 +10,39 @@ tool: declarative JSON messages → real React components with live data binding
 and two-way actions. Complete, validated payloads live in `examples/` next to
 this file (paths below are relative to this skill's directory).
 
-## When to use a2ui_render vs markdown vs inline-vis
+## Choose a visual explanation first
 
 | Need | Use |
 |------|-----|
-| Prose, code, plans, one-off status | **Markdown** (default — cheapest) |
-| Charts, diagrams, pixel-exact mockups | **inline-vis HTML** |
+| Systems, workflows, data flows, timelines, plans, related ideas | **a2ui_diagram** — prefer this when the connections matter |
+| A simple fact, code sample, or short answer | **Markdown** |
+| Charts or pixel-exact mockups | **inline-vis HTML** |
 | User input (forms, pickers, checkboxes) | **a2ui_render** |
 | A decision/approval that must come back as typed data | **a2ui_render** (+ `awaitAction: true` to block) |
 | A board you update live as work progresses | **a2ui_render** (re-render same `surfaceId`) |
 
-Rule of thumb: A2UI earns its cost only when there is **interaction**, **live
-updates**, or **structured data coming back**. Otherwise write markdown.
+Keep the reply around a diagram to one or two takeaway sentences. Put short
+explanations in each node's `detail` so the reader can explore them on click.
+Use prose for nuance that the map cannot express accurately.
+
+## Diagram shortcut
+
+Call `a2ui_diagram` with a unique `surfaceId`, a title, optional one-sentence
+`summary`, `kind` (`architecture`, `workflow`, `dataflow`, `concept`, or
+`timeline`), 2–24 `nodes`, and up to 40 `edges`. A node has `id`, `label`, and
+optional `detail`, `group`, and `tone` (`neutral`, `accent`, `success`,
+`warning`, `danger`). Each edge has `from`, `to`, and optional `label`.
+
+```json
+{"surfaceId":"request-flow","title":"How a request reaches the agent","kind":"workflow","nodes":[{"id":"user","label":"User asks","tone":"accent"},{"id":"agent","label":"Agent plans","detail":"The agent chooses tools and checks their results."},{"id":"result","label":"Answer appears","tone":"success"}],"edges":[{"from":"user","to":"agent"},{"from":"agent","to":"result","label":"verified result"}]}
+```
+
+The tool returns a `::a2ui-inline{surface="id"}` directive. Include it on its
+own line in the reply. Reuse the same `surfaceId` to replace the diagram in
+place. Use `a2ui_diagram_check` to validate a large map without rendering it.
+Give nodes concise labels, label routes only when it adds meaning, and keep
+the graph small enough to read in one frame. The viewer can scroll and focus
+nodes to inspect details and connected routes.
 
 ## Message format (v1.0)
 
@@ -137,7 +158,7 @@ CLI equivalent for hand-testing: `bb a2ui send examples/plan-approval.json --nam
 
 For a review, approval or question, call `a2ui_ask(title, body?, options?, allowReply?)` instead of
 writing A2UI: `options` become buttons (first is primary), `allowReply` adds a text box, and `files` (absolute paths)
-shows each file with a preview and an Open button — pass the files you want reviewed.
+shows text or image previews with Open buttons — pass the files you want reviewed.
 The answer arrives as `[a2ui_action]` with `context.choice` or `context.reply`.
 
 ## Team board (coordinators)
