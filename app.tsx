@@ -264,7 +264,9 @@ const THEME_CSS = `
 .bb-a2ui .bb-a2ui-btn[data-variant="danger"] { background: var(--destructive); color: var(--destructive-foreground); }
 .bb-a2ui .bb-a2ui-btn[data-variant="danger"]:hover:not(:disabled) { background: color-mix(in oklab, var(--destructive) 90%, transparent); }
 .bb-a2ui .bb-a2ui-btn[data-variant="danger"]:focus-visible { box-shadow: 0 0 0 1px var(--destructive); }
-.bb-a2ui a2ui-basic-row:has(> a2ui-react-button) { align-items: center; }
+/* A row of buttons wraps instead of overflowing its card: with justify-content
+   flex-end, overflow spills out to the left. */
+.bb-a2ui a2ui-basic-row:has(> a2ui-react-button) { align-items: center; flex-wrap: wrap; row-gap: 0.375rem; }
 
 /* Badge: bb's tag (plugin list "Experimental"): rounded border px-1.5 py-0.5
    text-2xs/500 leading-none, 16px tall. Tones use bb's status tokens: neutral =
